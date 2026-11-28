@@ -1,0 +1,25 @@
+fn main() {
+    tauri_build::try_build(
+        tauri_build::Attributes::new().app_manifest(
+            tauri_build::AppManifest::new().commands(&[
+                "open_native_tab",
+                "sync_native_viewport",
+                "set_tab_muted",
+                "set_tab_zoom",
+                "get_tab_scroll",
+                "save_tab_scroll",
+                "reload_native_tab",
+                "close_native_tab",
+                "sleep_tab",
+                "wake_tab",
+                "set_privacy_settings",
+                "burn_session",
+                "get_window_maximized",
+                "minimize_window",
+                "toggle_maximize_window",
+                "close_window",
+            ]),
+        ),
+    )
+    .unwrap();
+}

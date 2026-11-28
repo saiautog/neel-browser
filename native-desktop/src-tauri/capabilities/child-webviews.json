@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "child-webviews",
+  "description": "Least-privilege capability for native child WebViews",
+  "webviews": ["neel-tab-*"],
+  "permissions": ["allow-get-tab-scroll", "allow-save-tab-scroll"]
+}

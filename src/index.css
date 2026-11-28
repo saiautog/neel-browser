@@ -1,0 +1,541 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #f8fafc;
+  --bg-chrome: #f1f5f9;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #e8eef5;
+  --bg-input: #ffffff;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent: #3730a3;
+  --accent-hover: #312e81;
+  --accent-soft: #eef2ff;
+  --accent-text: #3730a3;
+  --accent-fg: #ffffff;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --success: #15803d;
+  --amber: #b45309;
+  --amber-soft: #fef3c7;
+
+  /* Default Halo Glow (Sky Blue — Light Mode) */
+  --halo-outer-1: rgba(56, 189, 248, 0.34);
+  --halo-outer-2: rgba(14, 165, 233, 0.16);
+  --halo-ring-1: rgba(56, 189, 248, 0.56);
+  --halo-ring-2: rgba(125, 211, 252, 0.42);
+  --halo-border: rgba(56, 189, 248, 0.34);
+  --halo-border-active: rgba(14, 165, 233, 0.78);
+  --halo-edge-shadow: 0 10px 30px -12px rgba(14, 165, 233, 0.28), 0 0 0 1px rgba(56, 189, 248, 0.16);
+  --halo-edge-shadow-active: 0 12px 38px -10px rgba(14, 165, 233, 0.46), 0 0 22px -2px rgba(56, 189, 248, 0.34);
+  --halo-mote-core: #0ea5e9;
+  --halo-mote-glow: rgba(56, 189, 248, 0.75);
+  --halo-mote-glow-outer: rgba(14, 165, 233, 0.32);
+  --halo-icon-active: #0284c7;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-canvas: #0b1020;
+  --bg-chrome: #0f1528;
+  --bg-surface: #141c33;
+  --bg-surface-hover: #1d2847;
+  --bg-input: #0d1324;
+  --border-subtle: #1f2b47;
+  --border-strong: #2e3f66;
+  --text-primary: #f1f5f9;
+  --text-secondary: #a8b7d4;
+  --text-muted: #7c8eb2;
+  --accent: #818cf8;
+  --accent-hover: #6366f1;
+  --accent-soft: rgba(129, 140, 248, 0.16);
+  --accent-text: #a5b4fc;
+  --accent-fg: #0b1020;
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.16);
+  --success: #4ade80;
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.15);
+  color-scheme: dark;
+}
+
+/* ============================================================================
+   Selectable Halo Glow Color Palettes (Light Mode & Dark Mode Adapted)
+   ============================================================================ */
+
+/* 1. Sky Blue */
+[data-halo="sky"] {
+  --halo-outer-1: rgba(56, 189, 248, 0.36);
+  --halo-outer-2: rgba(14, 165, 233, 0.16);
+  --halo-ring-1: rgba(56, 189, 248, 0.58);
+  --halo-ring-2: rgba(125, 211, 252, 0.44);
+  --halo-border: rgba(56, 189, 248, 0.34);
+  --halo-border-active: rgba(14, 165, 233, 0.8);
+  --halo-edge-shadow: 0 10px 30px -12px rgba(14, 165, 233, 0.28), 0 0 0 1px rgba(56, 189, 248, 0.16);
+  --halo-edge-shadow-active: 0 12px 38px -10px rgba(14, 165, 233, 0.48), 0 0 24px -2px rgba(56, 189, 248, 0.36);
+  --halo-mote-core: #0ea5e9;
+  --halo-mote-glow: rgba(56, 189, 248, 0.78);
+  --halo-mote-glow-outer: rgba(14, 165, 233, 0.34);
+  --halo-icon-active: #0284c7;
+}
+
+.dark [data-halo="sky"] {
+  --halo-outer-1: rgba(56, 189, 248, 0.42);
+  --halo-outer-2: rgba(2, 132, 199, 0.2);
+  --halo-ring-1: rgba(56, 189, 248, 0.68);
+  --halo-ring-2: rgba(125, 211, 252, 0.48);
+  --halo-border: rgba(56, 189, 248, 0.36);
+  --halo-border-active: rgba(125, 211, 252, 0.85);
+  --halo-edge-shadow: 0 12px 34px -10px rgba(14, 165, 233, 0.42), 0 0 14px -4px rgba(56, 189, 248, 0.28);
+  --halo-edge-shadow-active: 0 14px 44px -8px rgba(56, 189, 248, 0.62), 0 0 28px -2px rgba(125, 211, 252, 0.42);
+  --halo-mote-core: #7dd3fc;
+  --halo-mote-glow: rgba(56, 189, 248, 0.9);
+  --halo-mote-glow-outer: rgba(14, 165, 233, 0.48);
+  --halo-icon-active: #7dd3fc;
+}
+
+/* 2. Indigo */
+[data-halo="indigo"] {
+  --halo-outer-1: rgba(99, 102, 241, 0.34);
+  --halo-outer-2: rgba(79, 70, 229, 0.15);
+  --halo-ring-1: rgba(99, 102, 241, 0.56);
+  --halo-ring-2: rgba(165, 180, 252, 0.44);
+  --halo-border: rgba(99, 102, 241, 0.32);
+  --halo-border-active: rgba(79, 70, 229, 0.78);
+  --halo-edge-shadow: 0 10px 30px -12px rgba(79, 70, 229, 0.28), 0 0 0 1px rgba(99, 102, 241, 0.16);
+  --halo-edge-shadow-active: 0 12px 38px -10px rgba(79, 70, 229, 0.46), 0 0 24px -2px rgba(99, 102, 241, 0.34);
+  --halo-mote-core: #6366f1;
+  --halo-mote-glow: rgba(99, 102, 241, 0.76);
+  --halo-mote-glow-outer: rgba(79, 70, 229, 0.32);
+  --halo-icon-active: #4f46e5;
+}
+
+.dark [data-halo="indigo"] {
+  --halo-outer-1: rgba(129, 140, 248, 0.42);
+  --halo-outer-2: rgba(79, 70, 229, 0.22);
+  --halo-ring-1: rgba(129, 140, 248, 0.68);
+  --halo-ring-2: rgba(165, 180, 252, 0.46);
+  --halo-border: rgba(129, 140, 248, 0.36);
+  --halo-border-active: rgba(165, 180, 252, 0.85);
+  --halo-edge-shadow: 0 12px 34px -10px rgba(99, 102, 241, 0.42), 0 0 14px -4px rgba(129, 140, 248, 0.28);
+  --halo-edge-shadow-active: 0 14px 44px -8px rgba(129, 140, 248, 0.62), 0 0 28px -2px rgba(165, 180, 252, 0.42);
+  --halo-mote-core: #a5b4fc;
+  --halo-mote-glow: rgba(129, 140, 248, 0.9);
+  --halo-mote-glow-outer: rgba(99, 102, 241, 0.48);
+  --halo-icon-active: #a5b4fc;
+}
+
+/* 3. Mint */
+[data-halo="mint"] {
+  --halo-outer-1: rgba(52, 211, 153, 0.34);
+  --halo-outer-2: rgba(16, 185, 129, 0.15);
+  --halo-ring-1: rgba(16, 185, 129, 0.54);
+  --halo-ring-2: rgba(110, 231, 183, 0.44);
+  --halo-border: rgba(16, 185, 129, 0.32);
+  --halo-border-active: rgba(5, 150, 105, 0.78);
+  --halo-edge-shadow: 0 10px 30px -12px rgba(16, 185, 129, 0.26), 0 0 0 1px rgba(52, 211, 153, 0.16);
+  --halo-edge-shadow-active: 0 12px 38px -10px rgba(16, 185, 129, 0.45), 0 0 24px -2px rgba(52, 211, 153, 0.34);
+  --halo-mote-core: #10b981;
+  --halo-mote-glow: rgba(52, 211, 153, 0.76);
+  --halo-mote-glow-outer: rgba(16, 185, 129, 0.32);
+  --halo-icon-active: #059669;
+}
+
+.dark [data-halo="mint"] {
+  --halo-outer-1: rgba(52, 211, 153, 0.38);
+  --halo-outer-2: rgba(5, 150, 105, 0.2);
+  --halo-ring-1: rgba(52, 211, 153, 0.64);
+  --halo-ring-2: rgba(110, 231, 183, 0.46);
+  --halo-border: rgba(52, 211, 153, 0.34);
+  --halo-border-active: rgba(110, 231, 183, 0.84);
+  --halo-edge-shadow: 0 12px 34px -10px rgba(16, 185, 129, 0.4), 0 0 14px -4px rgba(52, 211, 153, 0.26);
+  --halo-edge-shadow-active: 0 14px 44px -8px rgba(52, 211, 153, 0.58), 0 0 28px -2px rgba(110, 231, 183, 0.4);
+  --halo-mote-core: #6ee7b7;
+  --halo-mote-glow: rgba(52, 211, 153, 0.9);
+  --halo-mote-glow-outer: rgba(16, 185, 129, 0.46);
+  --halo-icon-active: #6ee7b7;
+}
+
+/* 4. Amber */
+[data-halo="amber"] {
+  --halo-outer-1: rgba(251, 191, 36, 0.36);
+  --halo-outer-2: rgba(245, 158, 11, 0.16);
+  --halo-ring-1: rgba(245, 158, 11, 0.54);
+  --halo-ring-2: rgba(253, 224, 71, 0.42);
+  --halo-border: rgba(245, 158, 11, 0.34);
+  --halo-border-active: rgba(217, 119, 6, 0.78);
+  --halo-edge-shadow: 0 10px 30px -12px rgba(245, 158, 11, 0.28), 0 0 0 1px rgba(251, 191, 36, 0.18);
+  --halo-edge-shadow-active: 0 12px 38px -10px rgba(245, 158, 11, 0.46), 0 0 24px -2px rgba(251, 191, 36, 0.36);
+  --halo-mote-core: #f59e0b;
+  --halo-mote-glow: rgba(251, 191, 36, 0.78);
+  --halo-mote-glow-outer: rgba(245, 158, 11, 0.34);
+  --halo-icon-active: #d97706;
+}
+
+.dark [data-halo="amber"] {
+  --halo-outer-1: rgba(251, 191, 36, 0.38);
+  --halo-outer-2: rgba(217, 119, 6, 0.2);
+  --halo-ring-1: rgba(251, 191, 36, 0.64);
+  --halo-ring-2: rgba(253, 230, 138, 0.44);
+  --halo-border: rgba(251, 191, 36, 0.36);
+  --halo-border-active: rgba(253, 230, 138, 0.84);
+  --halo-edge-shadow: 0 12px 34px -10px rgba(245, 158, 11, 0.4), 0 0 14px -4px rgba(251, 191, 36, 0.26);
+  --halo-edge-shadow-active: 0 14px 44px -8px rgba(251, 191, 36, 0.58), 0 0 28px -2px rgba(253, 230, 138, 0.4);
+  --halo-mote-core: #fde68a;
+  --halo-mote-glow: rgba(251, 191, 36, 0.9);
+  --halo-mote-glow-outer: rgba(245, 158, 11, 0.46);
+  --halo-icon-active: #fcd34d;
+}
+
+/* 5. Rose */
+[data-halo="rose"] {
+  --halo-outer-1: rgba(251, 113, 133, 0.34);
+  --halo-outer-2: rgba(244, 63, 94, 0.15);
+  --halo-ring-1: rgba(244, 63, 94, 0.52);
+  --halo-ring-2: rgba(253, 164, 175, 0.44);
+  --halo-border: rgba(244, 63, 94, 0.32);
+  --halo-border-active: rgba(225, 29, 72, 0.76);
+  --halo-edge-shadow: 0 10px 30px -12px rgba(244, 63, 94, 0.26), 0 0 0 1px rgba(251, 113, 133, 0.16);
+  --halo-edge-shadow-active: 0 12px 38px -10px rgba(244, 63, 94, 0.45), 0 0 24px -2px rgba(251, 113, 133, 0.34);
+  --halo-mote-core: #f43f5e;
+  --halo-mote-glow: rgba(251, 113, 133, 0.76);
+  --halo-mote-glow-outer: rgba(244, 63, 94, 0.32);
+  --halo-icon-active: #e11d48;
+}
+
+.dark [data-halo="rose"] {
+  --halo-outer-1: rgba(251, 113, 133, 0.4);
+  --halo-outer-2: rgba(225, 29, 72, 0.2);
+  --halo-ring-1: rgba(251, 113, 133, 0.66);
+  --halo-ring-2: rgba(253, 164, 175, 0.44);
+  --halo-border: rgba(251, 113, 133, 0.36);
+  --halo-border-active: rgba(253, 164, 175, 0.85);
+  --halo-edge-shadow: 0 12px 34px -10px rgba(244, 63, 94, 0.42), 0 0 14px -4px rgba(251, 113, 133, 0.28);
+  --halo-edge-shadow-active: 0 14px 44px -8px rgba(251, 113, 133, 0.6), 0 0 28px -2px rgba(253, 164, 175, 0.4);
+  --halo-mote-core: #fda4af;
+  --halo-mote-glow: rgba(251, 113, 133, 0.9);
+  --halo-mote-glow-outer: rgba(244, 63, 94, 0.48);
+  --halo-icon-active: #fda4af;
+}
+
+/* 6. Silver */
+[data-halo="silver"] {
+  --halo-outer-1: rgba(148, 163, 184, 0.36);
+  --halo-outer-2: rgba(100, 116, 139, 0.16);
+  --halo-ring-1: rgba(148, 163, 184, 0.56);
+  --halo-ring-2: rgba(203, 213, 225, 0.48);
+  --halo-border: rgba(148, 163, 184, 0.4);
+  --halo-border-active: rgba(100, 116, 139, 0.78);
+  --halo-edge-shadow: 0 10px 30px -12px rgba(100, 116, 139, 0.26), 0 0 0 1px rgba(148, 163, 184, 0.2);
+  --halo-edge-shadow-active: 0 12px 38px -10px rgba(100, 116, 139, 0.42), 0 0 24px -2px rgba(148, 163, 184, 0.36);
+  --halo-mote-core: #64748b;
+  --halo-mote-glow: rgba(148, 163, 184, 0.76);
+  --halo-mote-glow-outer: rgba(100, 116, 139, 0.3);
+  --halo-icon-active: #475569;
+}
+
+.dark [data-halo="silver"] {
+  --halo-outer-1: rgba(203, 213, 225, 0.32);
+  --halo-outer-2: rgba(148, 163, 184, 0.16);
+  --halo-ring-1: rgba(226, 232, 240, 0.56);
+  --halo-ring-2: rgba(148, 163, 184, 0.4);
+  --halo-border: rgba(203, 213, 225, 0.3);
+  --halo-border-active: rgba(241, 245, 249, 0.76);
+  --halo-edge-shadow: 0 12px 34px -10px rgba(148, 163, 184, 0.34), 0 0 14px -4px rgba(226, 232, 240, 0.22);
+  --halo-edge-shadow-active: 0 14px 44px -8px rgba(226, 232, 240, 0.48), 0 0 28px -2px rgba(241, 245, 249, 0.34);
+  --halo-mote-core: #e2e8f0;
+  --halo-mote-glow: rgba(226, 232, 240, 0.88);
+  --halo-mote-glow-outer: rgba(148, 163, 184, 0.42);
+  --halo-icon-active: #e2e8f0;
+}
+
+/* Consistent subtle hover for every interactive button that does not have an
+   intentional accent/danger state of its own. */
+button:not(:disabled):not([data-neel-preserve-hover]):not([style*="--accent"]):not([style*="--danger"]):not([class*="danger-soft"]):hover {
+  background-color: var(--bg-surface-hover) !important;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .dark body {
+    letter-spacing: 0.01em;
+  }
+}
+
+.font-display {
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.font-serif-reader {
+  font-family: "Lora", Georgia, Cambria, serif;
+}
+
+.font-mono-tabular {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide scrollbars in compact chrome strips while preserving scrolling */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+/* ============================================================================
+   Living, Breathing Halo New Tab — Pure GPU-Composited CSS (zero JS loops)
+   ============================================================================ */
+
+/* Outer ambient aura: slowly expands and breathes scale(0.97) -> scale(1.04) */
+@keyframes haloAuraBreath {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.97);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+    opacity: 1;
+  }
+}
+
+/* Inner luminous ring: breathes gently in sync, hugging the search bar border */
+@keyframes haloRingBreath {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.985);
+    opacity: 0.68;
+  }
+  50% {
+    transform: translate3d(0, 0, 0) scale(1.02);
+    opacity: 1;
+  }
+}
+
+/* 4 smooth perimeter drift paths for the 8 floating glowing motes */
+@keyframes moteDriftUp {
+  0%,
+  100% {
+    transform: translate3d(0px, 4px, 0) scale(0.82);
+    opacity: 0.28;
+  }
+  50% {
+    transform: translate3d(7px, -11px, 0) scale(1.18);
+    opacity: 0.94;
+  }
+}
+
+@keyframes moteDriftDown {
+  0%,
+  100% {
+    transform: translate3d(0px, -3px, 0) scale(0.84);
+    opacity: 0.26;
+  }
+  50% {
+    transform: translate3d(-8px, 10px, 0) scale(1.16);
+    opacity: 0.9;
+  }
+}
+
+@keyframes moteDriftSide {
+  0%,
+  100% {
+    transform: translate3d(-4px, 3px, 0) scale(0.86);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translate3d(9px, -7px, 0) scale(1.15);
+    opacity: 0.92;
+  }
+}
+
+@keyframes moteDriftArc {
+  0%,
+  100% {
+    transform: translate3d(4px, 4px, 0) scale(0.8);
+    opacity: 0.24;
+  }
+  50% {
+    transform: translate3d(-9px, -9px, 0) scale(1.2);
+    opacity: 0.95;
+  }
+}
+
+/* Layer 1: Outer Ambient Aura wrapper (handles reactive focus/typing tightening & brightening) */
+.halo-aura-wrap {
+  opacity: 0.72;
+  transform: translate3d(0, 0, 0) scale(1.04);
+  will-change: transform, opacity;
+  transition:
+    transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.halo-aura-glow {
+  background: radial-gradient(
+    ellipse 68% 64% at 50% 50%,
+    var(--halo-outer-1) 0%,
+    var(--halo-outer-2) 48%,
+    transparent 76%
+  );
+  will-change: transform, opacity;
+  animation: haloAuraBreath 6.2s ease-in-out infinite;
+}
+
+/* Layer 2: Inner Luminous Ring wrapper (tight blurred gradient halo hugging the search bar) */
+.halo-ring-wrap {
+  opacity: 0.54;
+  transform: translate3d(0, 0, 0) scale(1.015);
+  will-change: transform, opacity;
+  transition:
+    transform 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.halo-ring-glow {
+  background: linear-gradient(
+    115deg,
+    var(--halo-ring-1) 0%,
+    var(--halo-ring-2) 50%,
+    var(--halo-ring-1) 100%
+  );
+  will-change: transform, opacity;
+  animation: haloRingBreath 6.2s ease-in-out infinite;
+}
+
+/* Layer 3: Perimeter Motes Layer (smoothly intensifies on focus & typing without resetting drift) */
+.halo-motes-layer {
+  opacity: 0.64;
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: transform, opacity;
+  transition:
+    transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.halo-mote {
+  border-radius: 9999px;
+  background-color: var(--halo-mote-core);
+  box-shadow:
+    0 0 8px 2px var(--halo-mote-glow),
+    0 0 18px 4px var(--halo-mote-glow-outer);
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+.halo-mote-drift-up {
+  animation-name: moteDriftUp;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.halo-mote-drift-down {
+  animation-name: moteDriftDown;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.halo-mote-drift-side {
+  animation-name: moteDriftSide;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.halo-mote-drift-arc {
+  animation-name: moteDriftArc;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+/* Layer 4: Search Bar Shell soft edge illumination & focus border transition */
+.halo-search-shell {
+  transition:
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Reactive Energy on Focus & Typing: brighten and tighten halo aura & intensify glowing motes */
+.halo-stage[data-active="true"] .halo-aura-wrap {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(0.95);
+}
+
+.halo-stage[data-active="true"] .halo-ring-wrap {
+  opacity: 0.96;
+  transform: translate3d(0, 0, 0) scale(0.992);
+}
+
+.halo-stage[data-active="true"] .halo-motes-layer {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(0.985);
+}
+
+/* Extra subtle energy surge while actively typing */
+.halo-stage[data-typing="true"] .halo-aura-wrap {
+  transform: translate3d(0, 0, 0) scale(0.92);
+}
+
+.halo-stage[data-typing="true"] .halo-ring-wrap {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(0.988);
+}
+
+.halo-stage[data-typing="true"] .halo-motes-layer {
+  transform: translate3d(0, 0, 0) scale(0.975);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .halo-aura-glow,
+  .halo-ring-glow,
+  .halo-mote-drift-up,
+  .halo-mote-drift-down,
+  .halo-mote-drift-side,
+  .halo-mote-drift-arc {
+    animation: none;
+  }
+
+  .halo-aura-wrap,
+  .halo-ring-wrap,
+  .halo-motes-layer,
+  .halo-search-shell {
+    transition-duration: 0.01ms;
+  }
+}

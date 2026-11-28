@@ -1,0 +1,22 @@
+{
+  "name": "Neel Browser",
+  "short_name": "Neel",
+  "description": "Ultra-lightweight, privacy-first web browser with Neel Shield, Workspaces, Split View, and tab hibernation.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09142B",
+  "theme_color": "#09142B",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/neel-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

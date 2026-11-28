@@ -1,0 +1,246 @@
+export interface ViewportRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface NativeViewportPane {
+  tabId: string;
+  rect: ViewportRect;
+}
+
+export interface NativeNavEvent {
+  tabId: string;
+  url: string;
+  phase: 'started' | 'finished';
+  generation?: number;
+  title?: string;
+  blockedCount?: number;
+}
+
+export interface NativeTitleEvent {
+  tabId: string;
+  title: string;
+  generation?: number;
+}
+
+export interface NativeOpenTabEvent {
+  url: string;
+  sourceTabId: string;
+  generation?: number;
+}
+
+export interface NativeDownloadEvent {
+  fileName: string;
+  status: 'started' | 'finished' | 'failed';
+  path?: string | null;
+}
+
+export interface NativePrivacySettingsPayload {
+  shieldEnabled: boolean;
+  httpsOnly: boolean;
+  cosmeticBlocking: boolean;
+  stripTrackingParams: boolean;
+  lowBandwidth: boolean;
+  disabledHosts: string[];
+}
+
+interface TauriInternals {
+  invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+}
+
+declare global {
+  interface Window {
+    __TAURI_INTERNALS__?: TauriInternals;
+    __TAURI__?: {
+      core?: {
+        invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+      };
+      opener?: {
+        openUrl: (url: string) => Promise<void>;
+      };
+      event?: {
+        listen: <T = unknown>(
+          event: string,
+          handler: (event: { payload: T }) => void,
+        ) => Promise<() => void>;
+      };
+    };
+  }
+}
+
+export function isNativeTauri(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    (Boolean(window.__TAURI_INTERNALS__) || Boolean(window.__TAURI__?.core))
+  );
+}
+
+async function invokeTauri<T = void>(
+  cmd: string,
+  args?: Record<string, unknown>,
+): Promise<T | undefined> {
+  if (!isNativeTauri()) return undefined;
+  try {
+    if (window.__TAURI__?.core?.invoke) {
+      return await window.__TAURI__.core.invoke<T>(cmd, args);
+    }
+    if (window.__TAURI_INTERNALS__?.invoke) {
+      return await window.__TAURI_INTERNALS__.invoke<T>(cmd, args);
+    }
+  } catch (err) {
+    console.warn(`[Neel Native] Command "${cmd}" failed:`, err);
+  }
+  return undefined;
+}
+
+async function invokeTauriRequired<T = void>(
+  cmd: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  if (!isNativeTauri()) {
+    throw new Error('Native bridge is unavailable.');
+  }
+  if (window.__TAURI__?.core?.invoke) {
+    return await window.__TAURI__.core.invoke<T>(cmd, args);
+  }
+  if (window.__TAURI_INTERNALS__?.invoke) {
+    return await window.__TAURI_INTERNALS__.invoke<T>(cmd, args);
+  }
+  throw new Error('Native command bridge is unavailable.');
+}
+
+async function listenTauriEvent<T>(
+  eventName: string,
+  callback: (payload: T) => void,
+): Promise<() => void> {
+  if (!isNativeTauri() || !window.__TAURI__?.event?.listen) {
+    return () => {};
+  }
+  try {
+    return await window.__TAURI__.event.listen<T>(eventName, (event) => {
+      if (event?.payload !== undefined) {
+        callback(event.payload);
+      }
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+export async function openNativeTab(params: {
+  tabId: string;
+  url: string;
+  rect: ViewportRect;
+  privateMode: boolean;
+  muted?: boolean;
+  generation?: number;
+}) {
+  return invokeTauriRequired('open_native_tab', {
+    tabId: params.tabId,
+    url: params.url,
+    rect: params.rect,
+    privateMode: params.privateMode,
+    muted: Boolean(params.muted),
+    generation: params.generation,
+  });
+}
+
+export async function syncNativeViewport(params: {
+  panes: NativeViewportPane[];
+  visible: boolean;
+}) {
+  return invokeTauri('sync_native_viewport', {
+    panes: params.panes,
+    visible: params.visible,
+  });
+}
+
+export async function setNativeTabMuted(tabId: string, muted: boolean) {
+  return invokeTauri('set_tab_muted', { tabId, muted });
+}
+
+export async function setNativeTabZoom(tabId: string, zoom: number) {
+  return invokeTauri('set_tab_zoom', { tabId, zoom });
+}
+
+export async function reloadNativeTab(tabId: string, generation?: number) {
+  return invokeTauri('reload_native_tab', { tabId, generation });
+}
+
+export async function closeNativeTab(tabId: string) {
+  return invokeTauri('close_native_tab', { tabId });
+}
+
+export async function sleepNativeTab(tabId: string) {
+  return invokeTauri('sleep_tab', { tabId });
+}
+
+export async function wakeNativeTab(params: {
+  tabId: string;
+  url: string;
+  rect: ViewportRect;
+  privateMode: boolean;
+  muted?: boolean;
+  generation?: number;
+}) {
+  return invokeTauri('wake_tab', {
+    tabId: params.tabId,
+    url: params.url,
+    rect: params.rect,
+    privateMode: params.privateMode,
+    muted: Boolean(params.muted),
+    generation: params.generation,
+  });
+}
+
+export async function setNativePrivacySettings(settings: NativePrivacySettingsPayload) {
+  return invokeTauri('set_privacy_settings', { settings });
+}
+
+export async function burnNativeSession() {
+  return invokeTauriRequired('burn_session');
+}
+
+export async function isNativeWindowMaximized(): Promise<boolean> {
+  return (await invokeTauri<boolean>('get_window_maximized')) ?? false;
+}
+
+export async function minimizeNativeWindow() {
+  return invokeTauri('minimize_window');
+}
+
+export async function toggleNativeWindowMaximize(): Promise<boolean> {
+  return (await invokeTauri<boolean>('toggle_maximize_window')) ?? false;
+}
+
+export async function closeNativeWindow() {
+  return invokeTauri('close_window');
+}
+
+export function listenNativeNav(callback: (payload: NativeNavEvent) => void): Promise<() => void> {
+  return listenTauriEvent<NativeNavEvent>('neel:native-nav', callback);
+}
+
+export function listenNativeTitle(
+  callback: (payload: NativeTitleEvent) => void,
+): Promise<() => void> {
+  return listenTauriEvent<NativeTitleEvent>('neel:native-title', callback);
+}
+
+export function listenNativeOpenTab(
+  callback: (payload: NativeOpenTabEvent) => void,
+): Promise<() => void> {
+  return listenTauriEvent<NativeOpenTabEvent>('neel:native-open-tab', callback);
+}
+
+export function listenNativeDownload(
+  callback: (payload: NativeDownloadEvent) => void,
+): Promise<() => void> {
+  return listenTauriEvent<NativeDownloadEvent>('neel:native-download', callback);
+}
+
+export function listenNativeWindowResize(callback: () => void): Promise<() => void> {
+  return listenTauriEvent<unknown>('neel:window-resized', () => callback());
+}
