@@ -26,8 +26,6 @@ public static class NeelSmokeWin32 {
 }
 '@
 
-$sentinel = 'NEEL_SMOKE_SENTINEL'
-
 function Get-MainWindow([int]$processId) {
   $root = [System.Windows.Automation.AutomationElement]::RootElement
   $condition = New-Object System.Windows.Automation.PropertyCondition(
@@ -67,31 +65,86 @@ function Focus-MainWindow($window, [int]$processId) {
   return [NeelSmokeWin32]::GetForegroundWindow() -eq $mainHandle
 }
 
-function Click-AddressBar($window) {
-  if (-not $window) { return $false }
-  $mainHandle = [IntPtr]$window.Current.NativeWindowHandle
-  $rect = New-Object NeelSmokeWin32+RECT
-  if (-not [NeelSmokeWin32]::GetWindowRect($mainHandle, [ref]$rect)) { return $false }
+# Locate the address bar through UI Automation instead of hardcoded pixel
+# offsets: the window can be restored at any position, and the toolbar row is
+# not always at a fixed distance from the top of the window.
+# The native child WebView makes the full descendant tree large, so search by
+# Name only (cheap) and retry: the first UIA call after launch can time out
+# while the WebView2 automation peer is still initializing.
+# The whole native UI (including the address bar) is rendered inside a
+# WebView2, so walking the full UIA descendant tree is slow once real pages
+# are loaded. Find the address bar ONCE on the fresh new-tab page, then cache
+# both the element and its screen rectangle; afterwards interact via the
+# cached rectangle/element and only re-walk the tree as a last resort.
+function Find-AddressBar($window) {
+  if (-not $window) { return $null }
+  if ($script:addressBarCache) {
+    try {
+      if ($script:addressBarCache.Current.Name -eq 'Address and search bar') { return $script:addressBarCache }
+    } catch {
+      $script:addressBarCache = $null
+    }
+  }
+  $nameCondition = New-Object System.Windows.Automation.PropertyCondition(
+    [System.Windows.Automation.AutomationElement]::NameProperty,
+    'Address and search bar')
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    try {
+      $matches = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
+      foreach ($m in $matches) {
+        if ($m.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) {
+          $script:addressBarCache = $m
+          return $m
+        }
+      }
+      return $null
+    } catch {
+      if ($attempt -eq 3) { return $null }
+      Start-Sleep -Milliseconds 1000
+    }
+  }
+  return $null
+}
 
+function Get-AddressBarRect($window) {
+  if ($script:addressBarRect) { return $script:addressBarRect }
+  $edit = Find-AddressBar $window
+  if (-not $edit) { return $null }
+  $script:addressBarRect = $edit.Current.BoundingRectangle
+  return $script:addressBarRect
+}
+
+function Click-AddressBar($window) {
+  $rect = Get-AddressBarRect $window
+  if (-not $rect) { return $false }
   $x = [int](($rect.Left + $rect.Right) / 2)
-  $y = $rect.Top + 100
+  $y = [int](($rect.Top + $rect.Bottom) / 2)
   [void][NeelSmokeWin32]::SetCursorPos($x, $y)
   [NeelSmokeWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
   [NeelSmokeWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
   Start-Sleep -Milliseconds 150
+  $edit = Find-AddressBar $window
+  if ($edit) {
+    try { $edit.SetFocus() } catch { }
+    Start-Sleep -Milliseconds 150
+  }
   return $true
+}
+
+function Read-AddressBar($window) {
+  $edit = Find-AddressBar $window
+  if (-not $edit) { return '' }
+  try {
+    $pattern = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    return [string]$pattern.Current.Value
+  } catch {
+    return ''
+  }
 }
 
 function Copy-Address($window, [int]$processId) {
   if (-not (Focus-MainWindow $window $processId)) { return '' }
-  if (-not (Click-AddressBar $window)) { return '' }
-  [System.Windows.Forms.Clipboard]::SetText($sentinel)
-  [System.Windows.Forms.SendKeys]::SendWait('^a')
-  [System.Windows.Forms.SendKeys]::SendWait('^c')
-  Start-Sleep -Milliseconds 200
-  $copied = ([string][System.Windows.Forms.Clipboard]::GetText()).Trim()
-  if ($copied -eq $sentinel) { return '' }
-  return $copied
+  return (Read-AddressBar $window).Trim()
 }
 
 function Send-Url([string]$url, $window, [int]$processId) {
@@ -103,15 +156,10 @@ function Send-Url([string]$url, $window, [int]$processId) {
   [System.Windows.Forms.SendKeys]::SendWait('^v')
   Start-Sleep -Milliseconds 250
 
-  [System.Windows.Forms.Clipboard]::SetText($sentinel)
-  [System.Windows.Forms.SendKeys]::SendWait('^a')
-  [System.Windows.Forms.SendKeys]::SendWait('^c')
-  Start-Sleep -Milliseconds 200
-  $typed = ([string][System.Windows.Forms.Clipboard]::GetText()).Trim()
+  $typed = (Read-AddressBar $window).Trim()
   $script:lastTyped = $typed
   if ($typed -ne $url) { return $false }
 
-  [System.Windows.Forms.Clipboard]::SetText($url)
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
   return $true
 }
@@ -155,7 +203,7 @@ $proc = $null
 $webviewPids = @()
 try {
   $proc = Start-Process -FilePath $Exe -PassThru
-  Start-Sleep -Seconds 8
+  Start-Sleep -Seconds 10
   $proc.Refresh()
   if ($proc.HasExited) { throw "Neel Browser exited immediately with code $($proc.ExitCode)" }
 
@@ -164,8 +212,14 @@ try {
   Focus-MainWindow $window $proc.Id | Out-Null
   Start-Sleep -Milliseconds 500
 
+  # Prime the address-bar cache while the new-tab page is still light.
+  $prime = Find-AddressBar $window
+  if ($prime) { $script:addressBarRect = $prime.Current.BoundingRectangle }
+  Write-Host "Address bar located: $($null -ne $prime)"
+
   $results = @()
   foreach ($url in $urls) {
+    Write-Host "Testing $url ..."
     $proc.Refresh()
     $window = Get-MainWindow $proc.Id
     $inputSent = Send-Url $url $window $proc.Id
@@ -175,6 +229,7 @@ try {
     $address = Copy-Address $window $proc.Id
     $addressMatch = $inputSent -and (Test-AddressMatch $address $url)
     $passed = (-not $proc.HasExited) -and $addressMatch
+    Write-Host "  -> passed=$passed inputSent=$inputSent address='$address'"
 
     $results += [PSCustomObject]@{
       Url         = $url
