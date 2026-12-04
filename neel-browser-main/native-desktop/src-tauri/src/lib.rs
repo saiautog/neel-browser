@@ -1,0 +1,237 @@
+mod commands;
+mod shield;
+mod state;
+mod validation;
+
+use std::sync::{Arc, Mutex};
+use tauri::{Emitter, Manager, WindowEvent};
+
+use state::{BrowserState, SharedBrowserState};
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let shared_state: SharedBrowserState = Arc::new(Mutex::new(BrowserState::default()));
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(shared_state)
+        .on_window_event(move |window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            if matches!(
+                event,
+                WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
+            ) {
+                let _ = window
+                    .app_handle()
+                    .emit_to("main", "neel:window-resized", ());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::open_native_tab,
+            commands::open_child_tab,
+            commands::sync_native_viewport,
+            commands::set_tab_muted,
+            commands::set_tab_zoom,
+            commands::get_tab_scroll,
+            commands::save_tab_scroll,
+            commands::reload_native_tab,
+            commands::close_native_tab,
+            commands::sleep_tab,
+            commands::wake_tab,
+            commands::set_privacy_settings,
+            commands::native_capabilities,
+            commands::queue_download,
+            commands::open_downloaded_file,
+            commands::reveal_downloaded_file,
+            commands::pick_download_folder,
+            commands::get_download_folder,
+            commands::set_download_folder,
+            commands::burn_session,
+            commands::get_window_maximized,
+            commands::minimize_window,
+            commands::toggle_maximize_window,
+            commands::close_window
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Neel Browser desktop application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shield::{
+        build_child_init_script, host_matches_tracker, is_shield_active_for_host, shield_rules,
+        strip_tracking_params,
+    };
+    use super::state::{PrivacySettings, ViewportRect};
+    use super::validation::{
+        parse_web_url, sanitize_download_filename, unique_download_path, upgrade_to_https,
+        validate_rect, validate_scroll, validate_tab_id,
+    };
+    use std::collections::HashSet;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn loads_shared_shield_rules() {
+        let rules = shield_rules();
+        assert!(!rules.tracker_domains.is_empty());
+        assert!(!rules.tracking_query_params.is_empty());
+        assert!(!rules.cosmetic_ad_selectors.is_empty());
+        assert!(host_matches_tracker("www.google-analytics.com"));
+        assert!(host_matches_tracker("matomo.example.org"));
+        assert!(!host_matches_tracker("example.com"));
+    }
+
+    #[test]
+    fn checks_shield_disabled_hosts_case_insensitively() {
+        let settings = PrivacySettings {
+            disabled_hosts: vec!["www.Example.com".to_string()],
+            ..PrivacySettings::default()
+        };
+        assert!(!is_shield_active_for_host(&settings, "example.com"));
+        assert!(!is_shield_active_for_host(&settings, "WWW.EXAMPLE.COM"));
+        assert!(is_shield_active_for_host(&settings, "other.com"));
+    }
+
+    #[test]
+    fn init_script_includes_dynamic_privacy_updater() {
+        let script =
+            build_child_init_script(&PrivacySettings::default(), false, "tab-1", None, false);
+        assert!(script.contains("__neelUpdatePrivacy"));
+        assert!(script.contains("isShieldActiveForCurrentPage"));
+    }
+
+    #[test]
+    fn reserves_download_paths() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("neel-dl-test-{}-{}", std::process::id(), unique));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("file.txt"), b"existing").unwrap();
+
+        let mut reserved = HashSet::new();
+        let first = unique_download_path(&dir, "file.txt", &reserved);
+        assert_eq!(first.file_name().unwrap(), "file (1).txt");
+        reserved.insert(first.to_string_lossy().to_string());
+        let second = unique_download_path(&dir, "file.txt", &reserved);
+        assert_eq!(second.file_name().unwrap(), "file (2).txt");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_tab_ids() {
+        assert!(validate_tab_id("tab-1").is_ok());
+        assert!(validate_tab_id("tab_a-2").is_ok());
+        assert!(validate_tab_id("").is_err());
+        assert!(validate_tab_id("../main").is_err());
+        assert!(validate_tab_id(&"a".repeat(40)).is_ok());
+        assert!(validate_tab_id(&"a".repeat(41)).is_err());
+    }
+
+    #[test]
+    fn validates_viewport_rects() {
+        let valid = ViewportRect {
+            x: 10.0,
+            y: 84.0,
+            width: 640.0,
+            height: 480.0,
+        };
+        assert!(validate_rect(&valid).is_ok());
+
+        let nan = ViewportRect {
+            x: f64::NAN,
+            ..valid.clone()
+        };
+        assert!(validate_rect(&nan).is_err());
+
+        let oversized = ViewportRect {
+            width: 20_000.0,
+            ..valid
+        };
+        assert!(validate_rect(&oversized).is_err());
+    }
+
+    #[test]
+    fn validates_scroll_coordinates() {
+        assert_eq!(validate_scroll(12.5, 480.0).unwrap(), (12.5, 480.0));
+        assert!(validate_scroll(f64::NAN, 0.0).is_err());
+        assert!(validate_scroll(0.0, f64::INFINITY).is_err());
+        assert!(validate_scroll(-1_000_001.0, 0.0).is_err());
+    }
+
+    #[test]
+    fn validates_web_urls() {
+        assert!(parse_web_url("https://example.com/path?q=1").is_ok());
+        assert!(parse_web_url("http://example.com").is_ok());
+        assert!(parse_web_url("file:///C:/Windows/win.ini").is_err());
+        assert!(parse_web_url("neel://settings").is_err());
+        assert!(parse_web_url("https://").is_err());
+        assert!(parse_web_url(&format!("https://example.com/{}", "a".repeat(8200))).is_err());
+    }
+
+    #[test]
+    fn upgrades_http_to_https_without_stale_port() {
+        let mut plain = parse_web_url("http://example.com/path").unwrap();
+        upgrade_to_https(&mut plain).unwrap();
+        assert_eq!(plain.as_str(), "https://example.com/path");
+
+        let mut explicit_port = parse_web_url("http://example.com:80/path").unwrap();
+        upgrade_to_https(&mut explicit_port).unwrap();
+        assert_eq!(explicit_port.as_str(), "https://example.com/path");
+
+        let mut custom_port = parse_web_url("http://example.com:8080/path").unwrap();
+        upgrade_to_https(&mut custom_port).unwrap();
+        assert_eq!(custom_port.as_str(), "https://example.com:8080/path");
+    }
+
+    #[test]
+    fn sanitizes_download_names() {
+        assert_eq!(sanitize_download_filename("../../report.pdf"), "report.pdf");
+        assert_eq!(sanitize_download_filename("CON.txt"), "neel-CON.txt");
+        assert_eq!(sanitize_download_filename("CON .txt"), "neel-CON .txt");
+        assert_eq!(sanitize_download_filename("LPT9 .pdf"), "neel-LPT9 .pdf");
+        assert_eq!(sanitize_download_filename("   "), "neel-download");
+        assert_eq!(sanitize_download_filename(".."), "neel-download");
+    }
+
+    #[test]
+    fn strips_tracking_parameters() {
+        let parsed =
+            parse_web_url("https://example.com/a?utm_source=news&id=7&fbclid=xyz").unwrap();
+        let stripped = strip_tracking_params(parsed);
+        assert_eq!(stripped.as_str(), "https://example.com/a?id=7");
+    }
+
+    #[test]
+    fn init_script_includes_queue_download_when_intercept_downloads_true() {
+        let script =
+            build_child_init_script(&PrivacySettings::default(), false, "tab-1", None, true);
+        // The prototype override (only injected when intercept_downloads is true)
+        // is identified by its unique marker.
+        assert!(script.contains("__neelOrigAnchorClick"));
+        assert!(script.contains("queue_download"));
+    }
+
+    #[test]
+    fn init_script_excludes_queue_download_when_intercept_downloads_false() {
+        let script =
+            build_child_init_script(&PrivacySettings::default(), false, "tab-1", None, false);
+        // The prototype override is absent, but the always-on capture-phase link
+        // interceptor still references queue_download, so assert on the marker.
+        assert!(!script.contains("__neelOrigAnchorClick"));
+    }
+
+    #[test]
+    fn init_script_always_intercepts_links_for_new_tabs() {
+        let script =
+            build_child_init_script(&PrivacySettings::default(), false, "tab-1", None, false);
+        assert!(script.contains("open_child_tab"));
+        assert!(script.contains("addEventListener('click'"));
+    }
+}

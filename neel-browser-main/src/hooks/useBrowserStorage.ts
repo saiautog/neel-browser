@@ -1,0 +1,205 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  BookmarkItem,
+  BrowserSettings,
+  BrowserWorkspace,
+  DownloadItem,
+  HistoryRecord,
+} from '../types/browser';
+import { DEFAULT_SETTINGS, DEFAULT_WORKSPACES, isInternalUrl } from '../utils/browserHelpers';
+
+const STORAGE_KEYS = {
+  SETTINGS: 'neel.settings.v1',
+  BOOKMARKS: 'neel.bookmarks.v1',
+  HISTORY: 'neel.history.v1',
+  WORKSPACES: 'neel.workspaces.v1',
+  DOWNLOADS: 'neel.downloads.v1',
+};
+
+function loadJsonStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return { ...fallback, ...JSON.parse(raw) };
+  } catch {
+    return fallback;
+  }
+}
+
+function loadArrayStorage<T>(key: string, fallback: T[]): T[] {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function useBrowserStorage() {
+  const [workspaces, setWorkspaces] = useState<BrowserWorkspace[]>(() =>
+    loadArrayStorage<BrowserWorkspace>(STORAGE_KEYS.WORKSPACES, DEFAULT_WORKSPACES),
+  );
+  const [settings, setSettings] = useState<BrowserSettings>(() =>
+    loadJsonStorage<BrowserSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS),
+  );
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() =>
+    loadArrayStorage<BookmarkItem>(STORAGE_KEYS.BOOKMARKS, []),
+  );
+  const [history, setHistory] = useState<HistoryRecord[]>(() =>
+    loadArrayStorage<HistoryRecord>(STORAGE_KEYS.HISTORY, []),
+  );
+  const [downloads, setDownloads] = useState<DownloadItem[]>(() =>
+    loadArrayStorage<DownloadItem>(STORAGE_KEYS.DOWNLOADS, []),
+  );
+
+  const skipPersistRef = useRef({
+    settings: false,
+    bookmarks: false,
+    history: false,
+    workspaces: false,
+    downloads: false,
+  });
+
+  useEffect(() => {
+    if (skipPersistRef.current.settings) {
+      skipPersistRef.current.settings = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+    } catch {
+      // ignore quota errors
+    }
+  }, [settings]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.bookmarks) {
+      skipPersistRef.current.bookmarks = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.BOOKMARKS, JSON.stringify(bookmarks));
+    } catch {
+      // ignore
+    }
+  }, [bookmarks]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.history) {
+      skipPersistRef.current.history = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(history.slice(0, 300)));
+    } catch {
+      // ignore
+    }
+  }, [history]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.workspaces) {
+      skipPersistRef.current.workspaces = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.WORKSPACES, JSON.stringify(workspaces));
+    } catch {
+      // ignore
+    }
+  }, [workspaces]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.downloads) {
+      skipPersistRef.current.downloads = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.DOWNLOADS, JSON.stringify(downloads.slice(0, 200)));
+    } catch {
+      // ignore
+    }
+  }, [downloads]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const applyTheme = () => {
+      const dark = settings.theme === 'dark' || (settings.theme === 'system' && mq.matches);
+      root.classList.toggle('dark', dark);
+    };
+
+    applyTheme();
+    if (settings.theme === 'system') {
+      mq.addEventListener('change', applyTheme);
+      return () => mq.removeEventListener('change', applyTheme);
+    }
+    return undefined;
+  }, [settings.theme]);
+
+  const recordHistory = useCallback((url: string, title: string, isPrivate: boolean) => {
+    if (isPrivate || isInternalUrl(url)) return;
+    setHistory((prev) => {
+      const filtered = prev.filter((item) => item.url !== url);
+      return [
+        {
+          id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          title: title || url,
+          url,
+          visitedAt: Date.now(),
+        },
+        ...filtered,
+      ].slice(0, 300);
+    });
+  }, []);
+
+  const resetStorageOnBurn = useCallback(() => {
+    skipPersistRef.current = {
+      settings: true,
+      bookmarks: true,
+      history: true,
+      workspaces: true,
+      downloads: true,
+    };
+
+    try {
+      window.localStorage.removeItem(STORAGE_KEYS.SETTINGS);
+      window.localStorage.removeItem(STORAGE_KEYS.BOOKMARKS);
+      window.localStorage.removeItem(STORAGE_KEYS.HISTORY);
+      window.localStorage.removeItem(STORAGE_KEYS.WORKSPACES);
+      window.localStorage.removeItem(STORAGE_KEYS.DOWNLOADS);
+      window.sessionStorage.clear();
+      if ('caches' in window) {
+        void window.caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((key) => window.caches.delete(key))))
+          .catch(() => {});
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    setWorkspaces(DEFAULT_WORKSPACES.map((workspace) => ({ ...workspace })));
+    setSettings({ ...DEFAULT_SETTINGS, shieldDisabledHosts: [] });
+    setBookmarks([]);
+    setHistory([]);
+    setDownloads([]);
+  }, []);
+
+  return {
+    workspaces,
+    setWorkspaces,
+    settings,
+    setSettings,
+    bookmarks,
+    setBookmarks,
+    history,
+    setHistory,
+    downloads,
+    setDownloads,
+    recordHistory,
+    resetStorageOnBurn,
+  };
+}

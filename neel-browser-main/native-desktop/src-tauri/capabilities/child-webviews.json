@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "child-webviews",
+  "description": "Least-privilege capability for native child WebViews. Child WebViews load remote sites, so the capability must declare a remote URL context for the commands to be reachable from page content.",
+  "webviews": ["neel-tab-*"],
+  "remote": {
+    "urls": ["http://*/*", "https://*/*"]
+  },
+  "permissions": [
+    "allow-get-tab-scroll",
+    "allow-save-tab-scroll",
+    "allow-open-child-tab",
+    "allow-queue-download",
+    "allow-native-capabilities"
+  ]
+}

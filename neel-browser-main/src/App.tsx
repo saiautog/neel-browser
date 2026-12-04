@@ -1,0 +1,1358 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeftRight, Flame, Volume2, VolumeX, X } from 'lucide-react';
+import { BurnSessionModal } from './components/BurnSessionModal';
+import { CommandBar } from './components/CommandBar';
+import type { ActivePopover } from './components/CommandBar';
+import { DownloadsPopover } from './components/DownloadsPopover';
+import { MemoryPopover } from './components/MemoryPopover';
+import { ShieldPopover } from './components/ShieldPopover';
+import { TabStrip } from './components/TabStrip';
+import { TabViewport } from './components/TabViewport';
+import { WorkspacePopover } from './components/WorkspacePopover';
+import { useBrowserShortcuts } from './hooks/useBrowserShortcuts';
+import { useBrowserStorage } from './hooks/useBrowserStorage';
+import { useDownloads } from './hooks/useDownloads';
+import { useNativeCapabilities } from './hooks/useNativeCapabilities';
+import { useNativeSync } from './hooks/useNativeSync';
+import { useSplitView } from './hooks/useSplitView';
+import { useStatusNotice } from './hooks/useStatusNotice';
+import { useTabZoom } from './hooks/useTabZoom';
+import { useWorkspaces } from './hooks/useWorkspaces';
+import type {
+  BrowseResponse,
+  BrowserSettings,
+  BrowserTab,
+  BrowserWorkspace,
+  HttpsWarningState,
+} from './types/browser';
+import {
+  createBrowserTab,
+  DEFAULT_WORKSPACE_ID,
+  getHostnameLabel,
+  getInternalTitle,
+  INTERNAL_ROUTES,
+  isInternalUrl,
+  resolveAddressInput,
+  upgradeHttpUrlToHttps,
+} from './utils/browserHelpers';
+import {
+  burnNativeSession,
+  closeNativeTab,
+  isNativeTauri,
+  openNativeTab,
+  reloadNativeTab,
+  setNativePrivacySettings,
+  setNativeTabMuted,
+  sleepNativeTab,
+  wakeNativeTab,
+  type ViewportRect,
+} from './utils/tauriBridge';
+
+async function safeParseJson<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(
+      res.ok
+        ? 'Received an unreadable response from the browser service.'
+        : `Service unavailable (HTTP ${res.status}). Please try again.`,
+    );
+  }
+}
+
+function parseNativeHttpsFailure(error: unknown): HttpsWarningState | null {
+  const raw = error instanceof Error ? error.message : String(error);
+  const prefix = 'NEEL_HTTPS_UPGRADE_FAILED|';
+  if (!raw.startsWith(prefix)) return null;
+  const parts = raw.slice(prefix.length).split('|');
+  if (parts.length < 3) return null;
+  const [originalHttpUrl, attemptedHttpsUrl, ...reasonParts] = parts;
+  return {
+    originalHttpUrl,
+    attemptedHttpsUrl,
+    reason: reasonParts.join('|') || 'This website does not support HTTPS.',
+  };
+}
+
+export default function App() {
+  const {
+    workspaces,
+    setWorkspaces,
+    settings,
+    setSettings,
+    bookmarks,
+    setBookmarks,
+    history,
+    setHistory,
+    downloads,
+    setDownloads,
+    recordHistory,
+    resetStorageOnBurn,
+  } = useBrowserStorage();
+
+  const [tabs, setTabs] = useState<BrowserTab[]>(() => [
+    createBrowserTab({ workspaceId: workspaces[0]?.id ?? DEFAULT_WORKSPACE_ID }),
+  ]);
+  const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
+  const [activePopover, setActivePopover] = useState<ActivePopover>('none');
+  const [burnConfirmOpen, setBurnConfirmOpen] = useState(false);
+  const { statusNotice, flashNotice } = useStatusNotice();
+
+  const addressInputRef = useRef<HTMLInputElement | null>(null);
+  const viewportRef = useRef<HTMLElement | null>(null);
+  const leftPaneRef = useRef<HTMLDivElement | null>(null);
+  const rightPaneRef = useRef<HTMLDivElement | null>(null);
+  const abortMapRef = useRef<Map<string, AbortController>>(new Map());
+  const nativeMode = isNativeTauri();
+  const capabilities = useNativeCapabilities();
+
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const workspacesRef = useRef(workspaces);
+  workspacesRef.current = workspaces;
+  const activeTabIdRef = useRef(activeTabId);
+  activeTabIdRef.current = activeTabId;
+
+  const activeWorkspaceRef = useRef<BrowserWorkspace>(workspaces[0]);
+  const activeTabRef = useRef<BrowserTab>(tabs[0]);
+
+  const nativeNavGenerationRef = useRef<Record<string, number>>({});
+  const pendingHttpsUpgradeRef = useRef<Record<string, HttpsWarningState | undefined>>({});
+
+  const nextNativeGeneration = useCallback((tabId: string) => {
+    const next = (nativeNavGenerationRef.current[tabId] ?? 0) + 1;
+    nativeNavGenerationRef.current[tabId] = next;
+    return next;
+  }, []);
+
+  const reloadNativeWithFreshGeneration = useCallback(
+    (tabId: string) => reloadNativeTab(tabId, nextNativeGeneration(tabId)),
+    [nextNativeGeneration],
+  );
+
+  const {
+    activeWorkspaceId,
+    setActiveWorkspaceId,
+    splitByWorkspace,
+    setSplitByWorkspace,
+    workspaceLastTabRef,
+    handleSelectWorkspace,
+    handleCreateWorkspace,
+    handleDeleteWorkspace,
+    handleMoveTabToWorkspace,
+  } = useWorkspaces({
+    initialWorkspaceId: workspaces[0]?.id ?? DEFAULT_WORKSPACE_ID,
+    workspacesRef,
+    setWorkspaces,
+    tabsRef,
+    setTabs,
+    activeTabRef,
+    activeTabIdRef,
+    activeWorkspaceRef,
+    setActiveTabId,
+    setActivePopover,
+    flashNotice,
+  });
+
+  const { adjustNativeZoom, clearTabZoom, clearAllZoom } = useTabZoom({
+    nativeMode,
+    zoomSupported: capabilities.zoom,
+    activeTabRef,
+    flashNotice,
+  });
+
+  const activeWorkspace = useMemo(
+    () => workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0],
+    [workspaces, activeWorkspaceId],
+  );
+  activeWorkspaceRef.current = activeWorkspace;
+
+  const workspaceTabs = useMemo(
+    () => tabs.filter((t) => t.workspaceId === activeWorkspace.id),
+    [tabs, activeWorkspace.id],
+  );
+
+  const workspaceTabCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const ws of workspaces) counts[ws.id] = 0;
+    for (const tab of tabs) {
+      counts[tab.workspaceId] = (counts[tab.workspaceId] ?? 0) + 1;
+    }
+    return counts;
+  }, [tabs, workspaces]);
+
+  const activeTab = useMemo(() => {
+    const match = workspaceTabs.find((t) => t.id === activeTabId);
+    if (match) return match;
+    return workspaceTabs[0] || tabs[0];
+  }, [workspaceTabs, activeTabId, tabs]);
+  activeTabRef.current = activeTab;
+
+  const {
+    splitRatio,
+    setSplitRatio,
+    isDraggingSplit,
+    activeSplitPair,
+    splitTabs,
+    handleToggleSplitView,
+    handleOpenTabInSplit,
+    handleSwapSplitPanes,
+    handleCloseSplitPane,
+    handleStartSplitDrag,
+  } = useSplitView({
+    workspaceTabs,
+    activeWorkspaceId,
+    splitByWorkspace,
+    setSplitByWorkspace,
+    activeTabRef,
+    activeWorkspaceRef,
+    tabsRef,
+    setTabs,
+    setActiveTabId,
+    setActivePopover,
+    viewportRef,
+  });
+
+  const activeSplitPairRef = useRef(activeSplitPair);
+  activeSplitPairRef.current = activeSplitPair;
+
+  const splitTabsRef = useRef(splitTabs);
+  splitTabsRef.current = splitTabs;
+
+  const visibleTabIds = useMemo(() => {
+    const set = new Set<string>([activeTab.id]);
+    if (activeSplitPair) {
+      set.add(activeSplitPair[0]);
+      set.add(activeSplitPair[1]);
+    }
+    return set;
+  }, [activeTab.id, activeSplitPair]);
+  const visibleTabIdsRef = useRef(visibleTabIds);
+  visibleTabIdsRef.current = visibleTabIds;
+
+  const updateTab = useCallback((tabId: string, updater: (tab: BrowserTab) => BrowserTab) => {
+    setTabs((prev) => prev.map((t) => (t.id === tabId ? updater(t) : t)));
+  }, []);
+
+  const getViewportRect = useCallback((): ViewportRect => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    return {
+      x: Math.round(rect?.left ?? 0),
+      y: Math.round(rect?.top ?? 84),
+      width: Math.max(320, Math.round(rect?.width ?? window.innerWidth)),
+      height: Math.max(240, Math.round(rect?.height ?? window.innerHeight - 84)),
+    };
+  }, []);
+
+  const getPaneRectForTab = useCallback(
+    (tabId: string): ViewportRect => {
+      const currentSplit = splitTabsRef.current;
+      if (currentSplit) {
+        const paneEl =
+          currentSplit[0].id === tabId
+            ? leftPaneRef.current
+            : currentSplit[1].id === tabId
+              ? rightPaneRef.current
+              : null;
+        const paneRect = paneEl?.getBoundingClientRect();
+        if (paneRect && paneRect.width > 40 && paneRect.height > 40) {
+          return {
+            x: Math.round(paneRect.left),
+            y: Math.round(paneRect.top),
+            width: Math.max(180, Math.round(paneRect.width)),
+            height: Math.max(160, Math.round(paneRect.height)),
+          };
+        }
+      }
+      return getViewportRect();
+    },
+    [getViewportRect],
+  );
+
+  const isTabNativeRenderable = useCallback(
+    (tab: BrowserTab) =>
+      !isInternalUrl(tab.url) &&
+      !tab.isSleeping &&
+      !tab.readerMode &&
+      tab.status !== 'error' &&
+      tab.status !== 'https-warning',
+    [],
+  );
+
+  useEffect(() => {
+    if (settings.autoSleepMinutes <= 0) return;
+    const thresholdMs = settings.autoSleepMinutes * 60 * 1000;
+
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const visible = visibleTabIdsRef.current;
+      setTabs((prev) =>
+        prev.map((tab) => {
+          if (visible.has(tab.id) || tab.isSleeping || tab.isPinned || isInternalUrl(tab.url)) {
+            return tab;
+          }
+          if (now - tab.lastActiveAt >= thresholdMs) {
+            if (nativeMode) {
+              void sleepNativeTab(tab.id);
+            }
+            return {
+              ...tab,
+              isSleeping: true,
+              browseData: null,
+              status: 'idle',
+            };
+          }
+          return tab;
+        }),
+      );
+    }, 5000);
+
+    return () => window.clearInterval(timer);
+  }, [settings.autoSleepMinutes, nativeMode]);
+
+  const abortTabFetch = useCallback((tabId: string) => {
+    const existing = abortMapRef.current.get(tabId);
+    if (existing) {
+      existing.abort();
+      abortMapRef.current.delete(tabId);
+    }
+  }, []);
+
+  const navigateTabToUrl = useCallback(
+    async (
+      tabId: string,
+      targetUrl: string,
+      options?: {
+        pushHistory?: boolean;
+        allowHttpFallback?: boolean;
+        overrideSettings?: BrowserSettings;
+        isPrivate?: boolean;
+      },
+    ) => {
+      const pushHistory = options?.pushHistory ?? true;
+      const allowHttpFallback = options?.allowHttpFallback ?? false;
+      const effSettings = options?.overrideSettings ?? settingsRef.current;
+
+      abortTabFetch(tabId);
+      setActivePopover('none');
+
+      if (isInternalUrl(targetUrl)) {
+        const normalized = targetUrl.toLowerCase();
+        const title = getInternalTitle(normalized);
+        delete pendingHttpsUpgradeRef.current[tabId];
+        if (nativeMode) {
+          nextNativeGeneration(tabId);
+          void closeNativeTab(tabId);
+        }
+        updateTab(tabId, (tab) => {
+          const nextStack = pushHistory
+            ? [...tab.historyStack.slice(0, tab.historyIndex + 1), { url: normalized, title }]
+            : tab.historyStack;
+          const nextIdx = pushHistory ? nextStack.length - 1 : tab.historyIndex;
+          return {
+            ...tab,
+            url: normalized,
+            title,
+            isSleeping: false,
+            readerMode: false,
+            status: 'idle',
+            browseData: null,
+            httpsWarning: null,
+            errorMessage: null,
+            historyStack: nextStack,
+            historyIndex: nextIdx,
+            lastActiveAt: Date.now(),
+          };
+        });
+        return;
+      }
+
+      if (nativeMode) {
+        const targetTab = tabsRef.current.find((t) => t.id === tabId);
+        const privateFlag = options?.isPrivate ?? targetTab?.isPrivate ?? false;
+        const willUpgrade =
+          /^http:\/\//i.test(targetUrl) && effSettings.httpsOnly && !allowHttpFallback;
+        const displayUrl = willUpgrade ? upgradeHttpUrlToHttps(targetUrl) : targetUrl;
+        const generation = nextNativeGeneration(tabId);
+
+        if (willUpgrade) {
+          pendingHttpsUpgradeRef.current[tabId] = {
+            originalHttpUrl: targetUrl,
+            attemptedHttpsUrl: displayUrl,
+            reason: 'HTTPS connection could not be established.',
+          };
+        } else {
+          delete pendingHttpsUpgradeRef.current[tabId];
+        }
+
+        updateTab(tabId, (tab) => {
+          const title = getHostnameLabel(displayUrl) || displayUrl;
+          const nextStack = pushHistory
+            ? [...tab.historyStack.slice(0, tab.historyIndex + 1), { url: displayUrl, title }]
+            : tab.historyStack;
+          return {
+            ...tab,
+            url: displayUrl,
+            title,
+            isSleeping: false,
+            readerMode: false,
+            status: 'loading',
+            httpsWarning: null,
+            errorMessage: null,
+            historyStack: nextStack,
+            historyIndex: pushHistory ? nextStack.length - 1 : tab.historyIndex,
+            lastActiveAt: Date.now(),
+          };
+        });
+
+        try {
+          await openNativeTab({
+            tabId,
+            url: willUpgrade ? targetUrl : displayUrl,
+            rect: getPaneRectForTab(tabId),
+            privateMode: privateFlag,
+            muted: targetTab?.isMuted ?? false,
+            generation,
+            allowHttpFallback,
+          });
+          return;
+        } catch (error) {
+          if ((nativeNavGenerationRef.current[tabId] ?? 0) !== generation) return;
+          delete pendingHttpsUpgradeRef.current[tabId];
+          const httpsWarning = parseNativeHttpsFailure(error);
+          if (httpsWarning) {
+            updateTab(tabId, (tab) => ({
+              ...tab,
+              status: 'https-warning',
+              httpsWarning,
+              errorMessage: null,
+              lastActiveAt: Date.now(),
+            }));
+            return;
+          }
+          const message = error instanceof Error ? error.message : 'The site could not be opened.';
+          updateTab(tabId, (tab) => ({
+            ...tab,
+            status: 'error',
+            errorMessage: message,
+          }));
+        }
+        return;
+      }
+
+      const controller = new AbortController();
+      abortMapRef.current.set(tabId, controller);
+
+      const host = getHostnameLabel(targetUrl);
+      const shieldActiveForSite =
+        effSettings.shieldEnabled && !effSettings.shieldDisabledHosts.includes(host);
+
+      const existingTab = tabsRef.current.find((t) => t.id === tabId);
+      const privateTabFlag = options?.isPrivate ?? existingTab?.isPrivate ?? false;
+      updateTab(tabId, (tab) => {
+        const title = host || targetUrl;
+        const nextStack = pushHistory
+          ? [...tab.historyStack.slice(0, tab.historyIndex + 1), { url: targetUrl, title }]
+          : tab.historyStack;
+        return {
+          ...tab,
+          url: targetUrl,
+          title,
+          isSleeping: false,
+          readerMode: false,
+          status: 'loading',
+          httpsWarning: null,
+          errorMessage: null,
+          historyStack: nextStack,
+          historyIndex: pushHistory ? nextStack.length - 1 : tab.historyIndex,
+          lastActiveAt: Date.now(),
+        };
+      });
+
+      const params = new URLSearchParams({
+        url: targetUrl,
+        shield: shieldActiveForSite ? '1' : '0',
+        cosmetic: effSettings.cosmeticBlocking ? '1' : '0',
+        stripParams: effSettings.stripTrackingParams ? '1' : '0',
+        httpsOnly: effSettings.httpsOnly ? '1' : '0',
+        lowBandwidth: effSettings.lowBandwidth ? '1' : '0',
+        allowHttpFallback: allowHttpFallback ? '1' : '0',
+      });
+
+      try {
+        const res = await fetch(`/api/browse?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        const data = await safeParseJson<
+          BrowseResponse & {
+            error?: string;
+            httpsUpgradeFailed?: boolean;
+            originalHttpUrl?: string;
+            attemptedHttpsUrl?: string;
+          }
+        >(res);
+
+        if (controller.signal.aborted) return;
+
+        if (res.status === 426 && data.httpsUpgradeFailed) {
+          const warning: HttpsWarningState = {
+            originalHttpUrl: data.originalHttpUrl || targetUrl,
+            attemptedHttpsUrl: data.attemptedHttpsUrl || targetUrl,
+            reason:
+              data.error || 'This website does not support a secure encrypted HTTPS connection.',
+          };
+          updateTab(tabId, (tab) => ({
+            ...tab,
+            status: 'https-warning',
+            httpsWarning: warning,
+            errorMessage: null,
+            lastActiveAt: Date.now(),
+          }));
+          return;
+        }
+
+        if (!res.ok) {
+          throw new Error(data.error || `Unable to load page (${res.status})`);
+        }
+
+        updateTab(tabId, (tab) => {
+          const stack = [...tab.historyStack];
+          if (stack[tab.historyIndex]) {
+            stack[tab.historyIndex] = { url: data.url, title: data.title };
+          }
+          return {
+            ...tab,
+            url: data.url,
+            title: data.title,
+            status: 'ready',
+            browseData: data,
+            httpsWarning: null,
+            errorMessage: null,
+            historyStack: stack,
+            lastActiveAt: Date.now(),
+          };
+        });
+
+        recordHistory(data.url, data.title, privateTabFlag);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        updateTab(tabId, (tab) => ({
+          ...tab,
+          status: 'error',
+          errorMessage: err instanceof Error ? err.message : 'Unable to reach remote website.',
+          lastActiveAt: Date.now(),
+        }));
+      } finally {
+        if (abortMapRef.current.get(tabId) === controller) {
+          abortMapRef.current.delete(tabId);
+        }
+      }
+    },
+    [abortTabFetch, getPaneRectForTab, nativeMode, nextNativeGeneration, recordHistory, updateTab],
+  );
+
+  const handleNavigateInputForTab = useCallback(
+    (tabId: string, rawInput: string) => {
+      const targetUrl = resolveAddressInput(rawInput, settingsRef.current.searchEngine);
+      void navigateTabToUrl(tabId, targetUrl, { pushHistory: true });
+    },
+    [navigateTabToUrl],
+  );
+
+  const handleNewTab = useCallback(
+    (isPrivate = false, initialUrl?: string, workspaceIdOverride?: string) => {
+      const targetWsId = workspaceIdOverride || activeWorkspaceRef.current.id;
+      const effectivePrivate = isPrivate && (!nativeMode || capabilities.incognito);
+      if (isPrivate && !effectivePrivate) {
+        flashNotice('Private tabs are not supported on this platform; opened a standard tab.');
+      }
+      const fresh = createBrowserTab({
+        url: initialUrl,
+        isPrivate: effectivePrivate,
+        workspaceId: targetWsId,
+      });
+      setTabs((prev) => [...prev, fresh]);
+      if (targetWsId === activeWorkspaceRef.current.id) {
+        setActiveTabId(fresh.id);
+        setSplitByWorkspace((prev) => ({ ...prev, [targetWsId]: null }));
+      }
+      if (initialUrl && !isInternalUrl(initialUrl)) {
+        void navigateTabToUrl(fresh.id, initialUrl, {
+          pushHistory: false,
+          isPrivate: effectivePrivate,
+        });
+      }
+    },
+    [capabilities.incognito, flashNotice, nativeMode, navigateTabToUrl, setSplitByWorkspace],
+  );
+
+  const handleNavigateBlockedHttp = useCallback(
+    (tabId: string, url: string) => {
+      void navigateTabToUrl(tabId, url, { pushHistory: true });
+    },
+    [navigateTabToUrl],
+  );
+
+  useNativeSync({
+    nativeMode,
+    downloadsSupported: capabilities.downloads,
+    settings,
+    activeTab,
+    splitTabs,
+    splitRatio,
+    overlaysBlockingNative: activePopover !== 'none' || burnConfirmOpen,
+    tabsRef,
+    nativeNavGenerationRef,
+    pendingHttpsUpgradeRef,
+    viewportRef,
+    leftPaneRef,
+    rightPaneRef,
+    isTabNativeRenderable,
+    getPaneRectForTab,
+    getViewportRect,
+    updateTab,
+    recordHistory,
+    setHistory,
+    setDownloads,
+    flashNotice,
+    onOpenNewTab: handleNewTab,
+    onNavigateBlockedHttp: handleNavigateBlockedHttp,
+  });
+
+  const handleCloseTab = useCallback(
+    (tabId: string) => {
+      abortTabFetch(tabId);
+      clearTabZoom(tabId);
+      delete pendingHttpsUpgradeRef.current[tabId];
+      if (nativeMode) {
+        void closeNativeTab(tabId);
+      }
+
+      const closingTab = tabsRef.current.find((t) => t.id === tabId);
+      const currentWsId = activeWorkspaceRef.current.id;
+      const wsId = closingTab?.workspaceId || currentWsId;
+
+      setSplitByWorkspace((prev) => {
+        const pair = prev[wsId];
+        if (!pair || !pair.includes(tabId)) return prev;
+        return { ...prev, [wsId]: null };
+      });
+
+      setTabs((prev) => {
+        const sameWsTabs = prev.filter((t) => t.workspaceId === wsId);
+        if (sameWsTabs.length <= 1) {
+          const fresh = createBrowserTab({ workspaceId: wsId });
+          if (wsId === currentWsId) {
+            setActiveTabId(fresh.id);
+          }
+          return [...prev.filter((t) => t.id !== tabId), fresh];
+        }
+
+        const wsIdx = sameWsTabs.findIndex((t) => t.id === tabId);
+        const remainingWsTabs = sameWsTabs.filter((t) => t.id !== tabId);
+        if (tabId === activeTabIdRef.current && wsId === currentWsId) {
+          const next = remainingWsTabs[Math.max(0, wsIdx - 1)] || remainingWsTabs[0];
+          setActiveTabId(next.id);
+        }
+        return prev.filter((t) => t.id !== tabId);
+      });
+    },
+    [abortTabFetch, clearTabZoom, nativeMode, setSplitByWorkspace],
+  );
+
+  const handleSelectTab = useCallback(
+    (tabId: string) => {
+      setActiveTabId(tabId);
+      setActivePopover('none');
+      setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, lastActiveAt: Date.now() } : t)));
+      const pair = activeSplitPairRef.current;
+      if (pair && !pair.includes(tabId)) {
+        setSplitByWorkspace((prev) => ({ ...prev, [activeWorkspaceRef.current.id]: null }));
+      }
+    },
+    [setSplitByWorkspace],
+  );
+
+  const handleToggleMuteTab = useCallback(
+    (tabId?: string) => {
+      const targetId = tabId || activeTabRef.current.id;
+      const target = tabsRef.current.find((t) => t.id === targetId);
+      if (!target) return;
+      const nextMuted = !target.isMuted;
+      updateTab(targetId, (t) => ({ ...t, isMuted: nextMuted }));
+      if (nativeMode) {
+        void setNativeTabMuted(targetId, nextMuted);
+      }
+      flashNotice(nextMuted ? `Muted "${target.title}"` : `Unmuted "${target.title}"`);
+    },
+    [flashNotice, nativeMode, updateTab],
+  );
+
+  const handleSleepTab = useCallback(
+    (tabId: string) => {
+      if (visibleTabIdsRef.current.has(tabId)) return;
+      abortTabFetch(tabId);
+      if (nativeMode) {
+        void sleepNativeTab(tabId);
+      }
+      updateTab(tabId, (tab) => ({
+        ...tab,
+        isSleeping: true,
+        browseData: null,
+        readerMode: false,
+        status: 'idle',
+      }));
+    },
+    [abortTabFetch, nativeMode, updateTab],
+  );
+
+  const handleWakeTab = useCallback(
+    (tabId: string) => {
+      const target = tabsRef.current.find((t) => t.id === tabId);
+      if (!target) return;
+      updateTab(tabId, (tab) => ({
+        ...tab,
+        isSleeping: false,
+        lastActiveAt: Date.now(),
+      }));
+      if (!isInternalUrl(target.url)) {
+        if (nativeMode) {
+          void wakeNativeTab({
+            tabId,
+            url: target.url,
+            rect: getPaneRectForTab(tabId),
+            privateMode: target.isPrivate,
+            muted: target.isMuted,
+            generation: nextNativeGeneration(tabId),
+          });
+        } else {
+          void navigateTabToUrl(tabId, target.url, { pushHistory: false });
+        }
+      }
+    },
+    [getPaneRectForTab, nativeMode, navigateTabToUrl, nextNativeGeneration, updateTab],
+  );
+
+  const handleSleepAllInactive = useCallback(() => {
+    const visible = visibleTabIdsRef.current;
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (visible.has(tab.id) || tab.isSleeping || tab.isPinned || isInternalUrl(tab.url)) {
+          return tab;
+        }
+        abortTabFetch(tab.id);
+        if (nativeMode) {
+          void sleepNativeTab(tab.id);
+        }
+        return {
+          ...tab,
+          isSleeping: true,
+          browseData: null,
+          readerMode: false,
+          status: 'idle',
+        };
+      }),
+    );
+  }, [abortTabFetch, nativeMode]);
+
+  const handleHistoryStepForTab = useCallback(
+    (tabId: string, direction: -1 | 1) => {
+      const target = tabsRef.current.find((t) => t.id === tabId);
+      if (!target) return;
+      const nextIdx = target.historyIndex + direction;
+      if (nextIdx < 0 || nextIdx >= target.historyStack.length) return;
+      const entry = target.historyStack[nextIdx];
+
+      updateTab(target.id, (tab) => ({
+        ...tab,
+        historyIndex: nextIdx,
+      }));
+      void navigateTabToUrl(target.id, entry.url, { pushHistory: false });
+    },
+    [navigateTabToUrl, updateTab],
+  );
+
+  const handleReloadForTab = useCallback(
+    (tabId: string) => {
+      const target = tabsRef.current.find((t) => t.id === tabId);
+      if (!target) return;
+      if (isInternalUrl(target.url)) return;
+      if (nativeMode) {
+        if (target.status === 'https-warning' || target.status === 'error') {
+          void navigateTabToUrl(target.id, target.url, { pushHistory: false });
+          return;
+        }
+        void reloadNativeWithFreshGeneration(target.id);
+        return;
+      }
+      void navigateTabToUrl(target.id, target.url, { pushHistory: false });
+    },
+    [nativeMode, navigateTabToUrl, reloadNativeWithFreshGeneration],
+  );
+
+  const handleBurnSession = useCallback(async () => {
+    for (const controller of abortMapRef.current.values()) {
+      controller.abort();
+    }
+    abortMapRef.current.clear();
+    pendingHttpsUpgradeRef.current = {};
+
+    let burnWarning: string | null = null;
+    if (nativeMode) {
+      try {
+        await burnNativeSession();
+      } catch (error) {
+        burnWarning = error instanceof Error ? error.message : String(error);
+      }
+    }
+
+    resetStorageOnBurn();
+
+    const freshTab = createBrowserTab({ workspaceId: DEFAULT_WORKSPACE_ID });
+    workspaceLastTabRef.current = {};
+    clearAllZoom();
+    setActiveWorkspaceId(DEFAULT_WORKSPACE_ID);
+    setSplitByWorkspace({});
+    setSplitRatio(50);
+    setTabs([freshTab]);
+    setActiveTabId(freshTab.id);
+    setActivePopover('none');
+    setBurnConfirmOpen(false);
+    flashNotice(
+      burnWarning
+        ? `Session burned with warnings · ${burnWarning}`
+        : 'Session burned · All tabs, workspaces, history, bookmarks, downloads, and settings reset',
+    );
+  }, [
+    clearAllZoom,
+    flashNotice,
+    nativeMode,
+    resetStorageOnBurn,
+    setActiveWorkspaceId,
+    setSplitByWorkspace,
+    setSplitRatio,
+    workspaceLastTabRef,
+  ]);
+
+  const handleRequestBurnSession = useCallback(() => {
+    setActivePopover('none');
+    setBurnConfirmOpen(true);
+  }, []);
+
+  const {
+    handleOpenDownload,
+    handleRevealDownload,
+    handleClearDownloads,
+    handleWebDownload,
+    handlePickDownloadFolder,
+    downloadFolder,
+  } = useDownloads({ nativeMode, setDownloads, flashNotice });
+
+  const handleToggleLowBandwidth = useCallback(() => {
+    const currentSettings = settingsRef.current;
+    const currentTab = activeTabRef.current;
+    const nextLowBandwidth = !currentSettings.lowBandwidth;
+    const nextSettings: BrowserSettings = {
+      ...currentSettings,
+      lowBandwidth: nextLowBandwidth,
+    };
+    setSettings(nextSettings);
+    flashNotice(
+      nextLowBandwidth ? 'Low-Bandwidth text-only mode enabled' : 'Standard media mode restored',
+    );
+
+    if (!isInternalUrl(currentTab.url)) {
+      if (nativeMode) {
+        void setNativePrivacySettings({
+          shieldEnabled: nextSettings.shieldEnabled,
+          httpsOnly: nextSettings.httpsOnly,
+          cosmeticBlocking: nextSettings.cosmeticBlocking,
+          stripTrackingParams: nextSettings.stripTrackingParams,
+          lowBandwidth: nextSettings.lowBandwidth,
+          disabledHosts: nextSettings.shieldDisabledHosts,
+        }).then(() => reloadNativeWithFreshGeneration(currentTab.id));
+      } else {
+        void navigateTabToUrl(currentTab.id, currentTab.url, {
+          pushHistory: false,
+          overrideSettings: nextSettings,
+        });
+      }
+    }
+  }, [flashNotice, nativeMode, navigateTabToUrl, reloadNativeWithFreshGeneration, setSettings]);
+
+  const handleNavigateInternal = useCallback(
+    (tabId: string, route: string) => {
+      void navigateTabToUrl(tabId, route, { pushHistory: true });
+    },
+    [navigateTabToUrl],
+  );
+
+  useBrowserShortcuts({
+    nativeMode,
+    activeTabRef,
+    workspacesRef,
+    activePopover,
+    burnConfirmOpen,
+    addressInputRef,
+    setActivePopover,
+    setBurnConfirmOpen,
+    onNavigateInternal: handleNavigateInternal,
+    onNewTab: handleNewTab,
+    onCloseTab: handleCloseTab,
+    onReloadTab: handleReloadForTab,
+    onAdjustNativeZoom: adjustNativeZoom,
+    onRequestBurnSession: handleRequestBurnSession,
+    onToggleMuteTab: handleToggleMuteTab,
+    onToggleSplitView: handleToggleSplitView,
+    onSelectWorkspace: handleSelectWorkspace,
+    onHistoryStep: handleHistoryStepForTab,
+  });
+
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<BrowserSettings>) => {
+      setSettings((prev) => ({ ...prev, ...patch }));
+    },
+    [setSettings],
+  );
+
+  const handleToggleSiteShieldOverride = useCallback(
+    (hostname: string) => {
+      const currentSettings = settingsRef.current;
+      const currentTab = activeTabRef.current;
+      const exists = currentSettings.shieldDisabledHosts.includes(hostname);
+      const nextDisabled = exists
+        ? currentSettings.shieldDisabledHosts.filter((h) => h !== hostname)
+        : [...currentSettings.shieldDisabledHosts, hostname];
+      const nextSettings: BrowserSettings = {
+        ...currentSettings,
+        shieldDisabledHosts: nextDisabled,
+      };
+      setSettings(nextSettings);
+
+      if (!isInternalUrl(currentTab.url)) {
+        if (nativeMode) {
+          void setNativePrivacySettings({
+            shieldEnabled: nextSettings.shieldEnabled,
+            httpsOnly: nextSettings.httpsOnly,
+            cosmeticBlocking: nextSettings.cosmeticBlocking,
+            stripTrackingParams: nextSettings.stripTrackingParams,
+            lowBandwidth: nextSettings.lowBandwidth,
+            disabledHosts: nextSettings.shieldDisabledHosts,
+          }).then(() => reloadNativeWithFreshGeneration(currentTab.id));
+        } else {
+          void navigateTabToUrl(currentTab.id, currentTab.url, {
+            pushHistory: false,
+            overrideSettings: nextSettings,
+          });
+        }
+      }
+    },
+    [nativeMode, navigateTabToUrl, reloadNativeWithFreshGeneration, setSettings],
+  );
+
+  const isCurrentBookmarked = useMemo(
+    () => !isInternalUrl(activeTab.url) && bookmarks.some((b) => b.url === activeTab.url),
+    [activeTab.url, bookmarks],
+  );
+
+  const handleToggleBookmark = useCallback(() => {
+    const currentTab = activeTabRef.current;
+    if (isInternalUrl(currentTab.url)) return;
+    setBookmarks((prev) => {
+      if (prev.some((b) => b.url === currentTab.url)) {
+        return prev.filter((b) => b.url !== currentTab.url);
+      }
+      return [
+        {
+          id: `bm-${Date.now()}`,
+          title: currentTab.title || getHostnameLabel(currentTab.url) || currentTab.url,
+          url: currentTab.url,
+          createdAt: Date.now(),
+        },
+        ...prev,
+      ];
+    });
+  }, [setBookmarks]);
+
+  const currentHost = getHostnameLabel(activeTab.url);
+  const isSiteShieldDisabled = Boolean(
+    currentHost && settings.shieldDisabledHosts.includes(currentHost),
+  );
+
+  const renderViewport = (tab: BrowserTab) => (
+    <TabViewport
+      tab={tab}
+      settings={settings}
+      bookmarks={bookmarks}
+      history={history}
+      downloads={downloads}
+      nativeMode={nativeMode}
+      downloadsSupported={capabilities.downloads}
+      downloadFolder={downloadFolder}
+      onPickDownloadFolder={handlePickDownloadFolder}
+      onUpdateSettings={handleUpdateSettings}
+      onChangeSearchEngine={(searchEngine) => handleUpdateSettings({ searchEngine })}
+      onNavigateInput={handleNavigateInputForTab}
+      onNavigateUrl={(tabId, url, opts) => void navigateTabToUrl(tabId, url, opts)}
+      onOpenNewTab={(isPrivate, url) => handleNewTab(isPrivate, url)}
+      onWakeTab={handleWakeTab}
+      onReloadTab={handleReloadForTab}
+      onDownloadLink={handleWebDownload}
+      onHistoryBack={(tabId) => handleHistoryStepForTab(tabId, -1)}
+      onExitReader={(tabId) => updateTab(tabId, (t) => ({ ...t, readerMode: false }))}
+      onAddBookmark={(title, url) =>
+        setBookmarks((prev) => [
+          { id: `bm-${Date.now()}`, title, url, createdAt: Date.now() },
+          ...prev,
+        ])
+      }
+      onDeleteBookmark={(id) => setBookmarks((prev) => prev.filter((b) => b.id !== id))}
+      onDeleteHistory={(id) => setHistory((prev) => prev.filter((h) => h.id !== id))}
+      onClearHistory={() => setHistory([])}
+      onOpenDownload={handleOpenDownload}
+      onRevealDownload={handleRevealDownload}
+      onClearDownloads={handleClearDownloads}
+    />
+  );
+
+  const tabPosition = settings.tabPosition || 'top';
+
+  const tabStripBlock = (
+    <div
+      className={`relative shrink-0 ${
+        tabPosition === 'left' || tabPosition === 'right' ? 'h-full' : ''
+      }`}
+    >
+      <TabStrip
+        position={tabPosition}
+        tabs={workspaceTabs}
+        activeTabId={activeTab.id}
+        splitTabIds={activeSplitPair}
+        workspaces={workspaces}
+        activeWorkspace={activeWorkspace}
+        workspacePopoverOpen={activePopover === 'workspace'}
+        onToggleWorkspacePopover={() =>
+          setActivePopover(activePopover === 'workspace' ? 'none' : 'workspace')
+        }
+        onSelectTab={handleSelectTab}
+        onCloseTab={handleCloseTab}
+        onToggleMuteTab={handleToggleMuteTab}
+        onTogglePinTab={(tabId) => updateTab(tabId, (t) => ({ ...t, isPinned: !t.isPinned }))}
+        onSleepTab={handleSleepTab}
+        onWakeTab={handleWakeTab}
+        onOpenTabInSplit={handleOpenTabInSplit}
+        onMoveTabToWorkspace={handleMoveTabToWorkspace}
+        onNewTab={() => handleNewTab(false)}
+        nativeMode={nativeMode}
+      />
+
+      {activePopover === 'workspace' && (
+        <WorkspacePopover
+          workspaces={workspaces}
+          activeWorkspaceId={activeWorkspace.id}
+          tabCounts={workspaceTabCounts}
+          tabPosition={tabPosition}
+          onSelectWorkspace={handleSelectWorkspace}
+          onCreateWorkspace={handleCreateWorkspace}
+          onDeleteWorkspace={handleDeleteWorkspace}
+          onClose={() => setActivePopover('none')}
+        />
+      )}
+    </div>
+  );
+
+  const mainViewport = (
+    <main
+      ref={viewportRef}
+      className="flex-1 min-h-0 min-w-0 w-full relative overflow-hidden"
+      style={{ backgroundColor: 'var(--bg-canvas)' }}
+    >
+      {splitTabs ? (
+        <div className="flex h-full w-full min-w-0 overflow-hidden">
+          {splitTabs.map((paneTab, index) => {
+            const isFocused = paneTab.id === activeTab.id;
+            const isLeft = index === 0;
+            const widthPct = isLeft ? splitRatio : 100 - splitRatio;
+
+            return (
+              <div
+                key={paneTab.id}
+                className="flex h-full min-w-0 shrink-0"
+                style={{ width: `${widthPct}%` }}
+              >
+                <section
+                  aria-label={isLeft ? 'Left split pane' : 'Right split pane'}
+                  onMouseDownCapture={() => {
+                    if (activeTabId !== paneTab.id) {
+                      setActiveTabId(paneTab.id);
+                    }
+                  }}
+                  className="flex flex-col flex-1 min-w-0 h-full overflow-hidden relative"
+                >
+                  <div
+                    className="flex items-center justify-between gap-2 h-7 px-2.5 border-b shrink-0 select-none"
+                    style={{
+                      backgroundColor: 'var(--bg-chrome)',
+                      borderColor: 'var(--border-subtle)',
+                      boxShadow: isFocused ? 'inset 0 2px 0 0 var(--accent)' : 'none',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveTabId(paneTab.id)}
+                      className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <span
+                        className="text-[11.5px] truncate"
+                        style={{
+                          color: isFocused ? 'var(--text-primary)' : 'var(--text-muted)',
+                          fontWeight: isFocused ? 500 : 400,
+                        }}
+                      >
+                        {paneTab.title || 'New Tab'}
+                      </span>
+                      {!isInternalUrl(paneTab.url) && (
+                        <span
+                          className="font-mono-tabular text-[10.5px] truncate hidden md:inline"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          · {getHostnameLabel(paneTab.url)}
+                        </span>
+                      )}
+                    </button>
+
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleMuteTab(paneTab.id);
+                        }}
+                        title={paneTab.isMuted ? 'Unmute pane' : 'Mute pane'}
+                        aria-label={paneTab.isMuted ? 'Unmute pane' : 'Mute pane'}
+                        className="flex items-center justify-center w-5 h-5 rounded hover:bg-[var(--bg-surface-hover)] cursor-pointer transition-colors"
+                        style={{
+                          color: paneTab.isMuted ? 'var(--danger)' : 'var(--text-muted)',
+                        }}
+                      >
+                        {paneTab.isMuted ? (
+                          <VolumeX className="w-3 h-3" />
+                        ) : (
+                          <Volume2 className="w-3 h-3" />
+                        )}
+                      </button>
+
+                      {!isLeft && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSwapSplitPanes();
+                          }}
+                          title="Swap split panes"
+                          aria-label="Swap split panes"
+                          className="flex items-center justify-center w-5 h-5 rounded hover:bg-[var(--bg-surface-hover)] cursor-pointer transition-colors"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          <ArrowLeftRight className="w-3 h-3" />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCloseSplitPane(paneTab.id);
+                        }}
+                        title="Close this split pane"
+                        aria-label="Close this split pane"
+                        className="flex items-center justify-center w-5 h-5 rounded hover:bg-[var(--bg-surface-hover)] cursor-pointer transition-colors"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    ref={isLeft ? leftPaneRef : rightPaneRef}
+                    className={`flex-1 min-h-0 w-full relative overflow-hidden ${
+                      isDraggingSplit ? 'pointer-events-none select-none' : ''
+                    }`}
+                  >
+                    {renderViewport(paneTab)}
+                  </div>
+                </section>
+
+                {isLeft && (
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize split view panes"
+                    aria-valuenow={Math.round(splitRatio)}
+                    aria-valuemin={25}
+                    aria-valuemax={75}
+                    tabIndex={0}
+                    onPointerDown={handleStartSplitDrag}
+                    onDoubleClick={() => setSplitRatio(50)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        setSplitRatio((r) => Math.max(25, r - 5));
+                      } else if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        setSplitRatio((r) => Math.min(75, r + 5));
+                      }
+                    }}
+                    title="Drag to resize · Double-click to reset 50/50"
+                    className="group relative w-[5px] -mx-[2px] z-20 cursor-col-resize flex items-center justify-center shrink-0"
+                  >
+                    <span
+                      className="w-px h-full transition-colors group-hover:w-[3px] group-hover:bg-[var(--accent)]"
+                      style={{
+                        backgroundColor: isDraggingSplit ? 'var(--accent)' : 'var(--border-strong)',
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        renderViewport(activeTab)
+      )}
+    </main>
+  );
+
+  return (
+    <div
+      className="flex flex-col h-screen w-screen overflow-hidden relative"
+      style={{
+        backgroundColor: 'var(--bg-canvas)',
+        color: 'var(--text-primary)',
+      }}
+    >
+      {activePopover !== 'none' && (
+        <div
+          aria-hidden="true"
+          onClick={() => setActivePopover('none')}
+          className="fixed inset-0 z-40"
+        />
+      )}
+
+      {tabPosition === 'top' && tabStripBlock}
+
+      <div className="relative shrink-0">
+        <CommandBar
+          activeTab={activeTab}
+          isSplitActive={Boolean(splitTabs)}
+          themePreference={settings.theme}
+          searchEngine={settings.searchEngine}
+          lowBandwidth={settings.lowBandwidth}
+          isBookmarked={isCurrentBookmarked}
+          downloads={downloads}
+          activePopover={activePopover}
+          addressInputRef={addressInputRef}
+          onNavigateAddress={(raw) => handleNavigateInputForTab(activeTab.id, raw)}
+          onBack={() => handleHistoryStepForTab(activeTab.id, -1)}
+          onForward={() => handleHistoryStepForTab(activeTab.id, 1)}
+          onReload={() => handleReloadForTab(activeTab.id)}
+          onToggleReader={() =>
+            updateTab(activeTab.id, (t) => ({ ...t, readerMode: !t.readerMode }))
+          }
+          onToggleBookmark={handleToggleBookmark}
+          onToggleSplitView={handleToggleSplitView}
+          onToggleMuteTab={() => handleToggleMuteTab(activeTab.id)}
+          onOpenInternalRoute={(route) =>
+            void navigateTabToUrl(activeTab.id, route, { pushHistory: true })
+          }
+          onNewTab={(isPrivate) => handleNewTab(isPrivate)}
+          onToggleLowBandwidth={handleToggleLowBandwidth}
+          onBurnSession={handleRequestBurnSession}
+          onSetTheme={(theme) => handleUpdateSettings({ theme })}
+          onChangeSearchEngine={(searchEngine) => handleUpdateSettings({ searchEngine })}
+          onSetActivePopover={setActivePopover}
+        />
+
+        {activePopover === 'shield' && (
+          <ShieldPopover
+            tab={activeTab}
+            globalShieldEnabled={settings.shieldEnabled}
+            isSiteDisabled={isSiteShieldDisabled}
+            onToggleSiteOverride={handleToggleSiteShieldOverride}
+            onClose={() => setActivePopover('none')}
+          />
+        )}
+
+        {activePopover === 'downloads' && (
+          <DownloadsPopover
+            downloads={downloads}
+            nativeMode={nativeMode}
+            downloadsSupported={capabilities.downloads}
+            onOpenDownload={handleOpenDownload}
+            onRevealDownload={handleRevealDownload}
+            onClearDownloads={handleClearDownloads}
+            onOpenDownloadsPage={() => {
+              setActivePopover('none');
+              void navigateTabToUrl(activeTab.id, INTERNAL_ROUTES.DOWNLOADS, { pushHistory: true });
+            }}
+            onClose={() => setActivePopover('none')}
+          />
+        )}
+
+        {activePopover === 'memory' && (
+          <MemoryPopover
+            tabs={tabs}
+            activeTabId={activeTab.id}
+            autoSleepMinutes={settings.autoSleepMinutes}
+            onSleepTab={handleSleepTab}
+            onWakeTab={handleWakeTab}
+            onTogglePinTab={(tabId) => updateTab(tabId, (t) => ({ ...t, isPinned: !t.isPinned }))}
+            onSleepAllInactive={handleSleepAllInactive}
+            onChangeAutoSleep={(minutes) => handleUpdateSettings({ autoSleepMinutes: minutes })}
+            onClose={() => setActivePopover('none')}
+          />
+        )}
+      </div>
+
+      <div className="flex flex-1 min-h-0 w-full overflow-hidden">
+        {tabPosition === 'left' && tabStripBlock}
+        {mainViewport}
+        {tabPosition === 'right' && tabStripBlock}
+      </div>
+
+      {tabPosition === 'bottom' && tabStripBlock}
+
+      {burnConfirmOpen && (
+        <BurnSessionModal
+          onCancel={() => setBurnConfirmOpen(false)}
+          onConfirm={handleBurnSession}
+        />
+      )}
+
+      {statusNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3.5 py-2 rounded-lg border shadow-lg text-xs font-medium pointer-events-none ${
+            tabPosition === 'bottom' ? 'bottom-14' : 'bottom-5'
+          }`}
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          {statusNotice.startsWith('Session burned') && (
+            <Flame className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--danger)' }} />
+          )}
+          <span>{statusNotice}</span>
+        </div>
+      )}
+    </div>
+  );
+}

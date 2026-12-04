@@ -1,0 +1,133 @@
+name: Build Neel Browser Installers
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-installers:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: '--target x86_64-pc-windows-msvc'
+            artifact_label: 'Windows (.exe NSIS)'
+          - platform: macos-latest
+            args: '--target universal-apple-darwin'
+            artifact_label: 'macOS (.dmg Universal)'
+          - platform: ubuntu-22.04
+            args: ''
+            artifact_label: 'Linux (.AppImage & .deb)'
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Install Linux WebKitGTK dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+
+      - name: Install frontend and Tauri dependencies
+        run: |
+          npm ci --legacy-peer-deps
+          npm run build
+          cd native-desktop && npm ci --legacy-peer-deps
+
+      - name: Generate desktop app icons (.ico and .icns)
+        run: node native-desktop/scripts/generate-icons.mjs
+
+      - name: Build native installers (.exe, .dmg, .AppImage, .deb)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # macOS signing + notarization. When these secrets are absent the build
+          # is unsigned (Gatekeeper will warn on first launch).
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          projectPath: native-desktop
+          tagName: v__VERSION__
+          releaseName: 'Neel Browser v__VERSION__'
+          releaseBody: 'Lightweight native installers for Windows (.exe NSIS + Portable .exe), macOS (.dmg Universal), and Linux (.AppImage / .deb).'
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Package standalone Windows Portable .exe
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-portable | Out-Null
+          Copy-Item "native-desktop/src-tauri/target/x86_64-pc-windows-msvc/release/neel-browser.exe" "dist-portable/NeelBrowser-Portable.exe"
+
+      - name: Upload Windows Portable .exe artifact
+        if: matrix.platform == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeelBrowser-Portable-Windows-x64
+          path: dist-portable/NeelBrowser-Portable.exe
+          if-no-files-found: error
+
+  # Best-effort arm64 coverage. Kept separate and non-blocking so a missing
+  # cross-compile toolchain never fails the main x64 release.
+  build-arm64:
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            target: aarch64-unknown-linux-gnu
+            label: Linux arm64
+          - platform: windows-latest
+            target: aarch64-pc-windows-msvc
+            label: Windows arm64
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install Linux WebKitGTK dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+      - name: Install frontend and Tauri dependencies
+        run: |
+          npm ci --legacy-peer-deps
+          npm run build
+          cd native-desktop && npm ci --legacy-peer-deps
+      - name: Generate desktop app icons (.ico and .icns)
+        run: node native-desktop/scripts/generate-icons.mjs
+      - name: Build arm64 (no bundle)
+        uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: native-desktop
+          args: --target ${{ matrix.target }} --no-bundle
