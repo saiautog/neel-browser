@@ -31,6 +31,38 @@ Excluded from the copy: `node_modules/`, `dist/`, `native-desktop/src-tauri/targ
 - `cargo build --release` in `native-desktop/src-tauri` — pass in 3m42s,
   produced `target/release/neel-browser.exe` (~5.2 MB)
 
+## User-level testing (2026-12-04)
+
+Web mode driven as a user in a real browser against `npm run dev`:
+navigation, private search with engine rerouting, bookmarks, history,
+settings (theme/shield/search engine/update check), split view, workspaces
+(create/switch), shield/memory/downloads popovers, downloads API, tab mute,
+zoom shortcuts, `/` focus, Alt+T, private tabs, reader view, YouTube
+tracker-free view, burn session (verified it wipes tabs+history). Final sweep:
+zero console errors, zero failed requests.
+
+Bugs found and fixed:
+1. Low-bandwidth mode kept `<link rel=icon/manifest>` in sanitized HTML while
+   CSP set `img-src 'none'`/`default-src 'none'` -> CSP console errors on every
+   page. Sanitizer now strips them in low-bandwidth mode.
+2. Normal mode kept `<video>/<audio>/<source>` and CSP-blocked preloads
+   (`as=script/fetch`) which `media-src 'none'`/nonce-only `script-src` block
+   anyway -> console noise. They are now removed and counted in the shield
+   report (new `Media` category in `TrackerCategory`).
+3. `native-desktop/scripts/smoke-test.ps1` clicked the address bar at a
+   hardcoded `windowTop+100`px, which misses the bar depending on window
+   position (0/10 pass). Rewritten to locate the "Address and search bar" edit
+   via UI Automation (cached element + rectangle, clipboard readback, retries,
+   stale-instance cleanup, warm-up navigation). Now 10/10 URLs pass
+   (neel://newtab/settings/bookmarks/history/downloads + example.com,
+   wikipedia.org, github.com, google.com, youtube.com) against the freshly
+   built `neel-browser.exe`.
+4. `test-tab-arrows.ps1` assumed one scroll click can never reach the end;
+   with a wide window that is legitimate. The harness now pins a 900px window
+   first. Passes all 4 stages.
+
+Tests: 14/14 node:test, 10/10 Vitest UI, tsc/eslint/prettier clean.
+
 ## Notes
 
 - `PUBLISHING.md` targets `github.com/saiautog/neel-browser` and requires explicit

@@ -26,6 +26,8 @@ public static class NeelSmokeWin32 {
 }
 '@
 
+$sentinel = 'NEEL_SMOKE_SENTINEL'
+
 function Get-MainWindow([int]$processId) {
   $root = [System.Windows.Automation.AutomationElement]::RootElement
   $condition = New-Object System.Windows.Automation.PropertyCondition(
@@ -142,9 +144,18 @@ function Read-AddressBar($window) {
   }
 }
 
+# Read the address bar through select-all + copy, which only needs keyboard
+# focus (UIA ValuePattern reads can go stale when React re-renders the bar).
 function Copy-Address($window, [int]$processId) {
   if (-not (Focus-MainWindow $window $processId)) { return '' }
-  return (Read-AddressBar $window).Trim()
+  if (-not (Click-AddressBar $window)) { return '' }
+  [System.Windows.Forms.Clipboard]::SetText($sentinel)
+  [System.Windows.Forms.SendKeys]::SendWait('^a')
+  [System.Windows.Forms.SendKeys]::SendWait('^c')
+  Start-Sleep -Milliseconds 250
+  $copied = ([string][System.Windows.Forms.Clipboard]::GetText()).Trim()
+  if ($copied -eq $sentinel) { return '' }
+  return $copied
 }
 
 function Send-Url([string]$url, $window, [int]$processId) {
@@ -156,7 +167,11 @@ function Send-Url([string]$url, $window, [int]$processId) {
   [System.Windows.Forms.SendKeys]::SendWait('^v')
   Start-Sleep -Milliseconds 250
 
-  $typed = (Read-AddressBar $window).Trim()
+  [System.Windows.Forms.Clipboard]::SetText($sentinel)
+  [System.Windows.Forms.SendKeys]::SendWait('^a')
+  [System.Windows.Forms.SendKeys]::SendWait('^c')
+  Start-Sleep -Milliseconds 250
+  $typed = ([string][System.Windows.Forms.Clipboard]::GetText()).Trim()
   $script:lastTyped = $typed
   if ($typed -ne $url) { return $false }
 
@@ -193,6 +208,8 @@ $defaultUrls = @(
   'https://www.youtube.com'
 )
 
+# Accept both -Urls a b c and -Urls "a,b,c" (command-line friendly).
+if ($Urls.Count -eq 1 -and $Urls[0] -match ',') { $Urls = $Urls[0] -split ',' | ForEach-Object { $_.Trim() } }
 $urls = if ($Urls.Count -gt 0) { $Urls } else { $defaultUrls }
 
 if (-not (Test-Path -LiteralPath $Exe)) {
@@ -202,6 +219,10 @@ if (-not (Test-Path -LiteralPath $Exe)) {
 $proc = $null
 $webviewPids = @()
 try {
+  # Make sure no leftover instance from a previous run confuses UIA lookups.
+  Get-Process -Name 'neel-browser' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 1
+
   $proc = Start-Process -FilePath $Exe -PassThru
   Start-Sleep -Seconds 10
   $proc.Refresh()
@@ -217,16 +238,34 @@ try {
   if ($prime) { $script:addressBarRect = $prime.Current.BoundingRectangle }
   Write-Host "Address bar located: $($null -ne $prime)"
 
+  # Warm-up navigation so the first real case is not a startup race.
+  if ($prime) {
+    $null = Send-Url 'neel://newtab' $window $proc.Id
+    Start-Sleep -Seconds 2
+  }
+
   $results = @()
   foreach ($url in $urls) {
     Write-Host "Testing $url ..."
     $proc.Refresh()
     $window = Get-MainWindow $proc.Id
     $inputSent = Send-Url $url $window $proc.Id
+    if (-not $inputSent) {
+      # Focus can be lost on the first interaction after launch; retry once.
+      Start-Sleep -Seconds 1
+      $window = Get-MainWindow $proc.Id
+      $inputSent = Send-Url $url $window $proc.Id
+    }
     Start-Sleep -Seconds $LoadWaitSeconds
     $proc.Refresh()
     $window = Get-MainWindow $proc.Id
     $address = Copy-Address $window $proc.Id
+    if ([string]::IsNullOrWhiteSpace($address) -and $url -ne 'neel://newtab') {
+      # Clipboard read can miss if focus slipped; retry once.
+      Start-Sleep -Seconds 1
+      $window = Get-MainWindow $proc.Id
+      $address = Copy-Address $window $proc.Id
+    }
     $addressMatch = $inputSent -and (Test-AddressMatch $address $url)
     $passed = (-not $proc.HasExited) -and $addressMatch
     Write-Host "  -> passed=$passed inputSent=$inputSent address='$address'"

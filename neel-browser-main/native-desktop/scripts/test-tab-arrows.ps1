@@ -20,6 +20,7 @@ public static class NeelArrowWin32 {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 }
 '@
 
@@ -97,6 +98,12 @@ try {
 
   $window = Get-MainWindow $proc.Id
   if (-not (Focus-MainWindow $window $proc.Id)) { throw 'Could not focus Neel Browser' }
+
+  # Pin a narrow window so 16 tabs overflow by more than one tab width;
+  # otherwise a single scroll step can legitimately reach the end.
+  $handle = [IntPtr]$window.Current.NativeWindowHandle
+  [void][NeelArrowWin32]::SetWindowPos($handle, [IntPtr]::Zero, 0, 0, 900, 700, 0x0014)
+  Start-Sleep -Milliseconds 800
 
   for ($i = 0; $i -lt 16; $i++) {
     [System.Windows.Forms.SendKeys]::SendWait('^t')
