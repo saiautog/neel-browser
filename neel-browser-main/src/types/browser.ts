@@ -30,7 +30,8 @@ export type TrackerCategory =
   | 'Social & Pixels'
   | 'Fingerprinting'
   | 'Third-Party Scripts'
-  | 'Page Scripts';
+  | 'Page Scripts'
+  | 'Media';
 
 export interface BlockedItem {
   id: string;

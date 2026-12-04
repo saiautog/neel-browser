@@ -377,6 +377,25 @@ export function sanitizeAndInspectHtml(options: {
     $el.remove();
   });
 
+  // The injected CSP always sets media-src 'none', so media elements can never
+  // load in web mode. Remove them (and count them as blocked) instead of
+  // leaving CSP violation errors in the console.
+  $('video, audio, source, track').each((_, el) => {
+    const $el = $(el);
+    const src = $el.attr('src') || $el.attr('data') || '';
+    if (src && options.shieldEnabled) {
+      const resolved = safeResolveUrl(src, baseUrl);
+      let host = baseUrl.hostname;
+      try {
+        if (resolved) host = new URL(resolved).hostname;
+      } catch {
+        // ignore
+      }
+      addBlocked(host, resolved || src, 'Media', 'Media element blocked (media-src none)', 12000);
+    }
+    $el.remove();
+  });
+
   $('meta[http-equiv]').each((_, el) => {
     const httpEquiv = ($(el).attr('http-equiv') || '').toLowerCase();
     if (httpEquiv === 'refresh' || httpEquiv === 'content-security-policy') {
@@ -404,6 +423,14 @@ export function sanitizeAndInspectHtml(options: {
       }
     }
 
+    if (options.lowBandwidth && (rel.includes('icon') || rel.includes('manifest'))) {
+      // Low-bandwidth CSP sets img-src 'none' and default-src 'none', so icon
+      // and manifest links would only produce CSP violation noise.
+      lowBandwidthSavedBytes += 2000;
+      $el.remove();
+      return;
+    }
+
     if (rel.includes('stylesheet')) {
       if (options.lowBandwidth) {
         lowBandwidthSavedBytes += 18000;
@@ -418,8 +445,26 @@ export function sanitizeAndInspectHtml(options: {
       rel.includes('preconnect') ||
       rel.includes('pingback') ||
       rel.includes('modulepreload') ||
-      (options.lowBandwidth && rel.includes('preload'))
+      // Preloads of scripts/fetches/workers are blocked by the injected CSP
+      // (script-src is nonce-only, connect-src is 'none'), so drop them instead
+      // of generating console violations. style/image/font preloads may stay.
+      (rel.includes('preload') &&
+        (options.lowBandwidth ||
+          !['style', 'image', 'font'].includes(($el.attr('as') || '').toLowerCase())))
     ) {
+      if (rel.includes('preload') && resolved && options.shieldEnabled) {
+        try {
+          addBlocked(
+            new URL(resolved).hostname,
+            resolved,
+            'Third-Party Scripts',
+            'Preload blocked by CSP',
+            8000,
+          );
+        } catch {
+          // ignore
+        }
+      }
       $el.remove();
     } else if (resolved) {
       $el.attr('href', resolved);

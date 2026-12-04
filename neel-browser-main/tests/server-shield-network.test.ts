@@ -134,6 +134,95 @@ test('sanitizeAndInspectHtml strips scripts, handlers, pixels, and injects cosme
   assert.equal(result.shieldReport.strippedParams[0]?.name, 'utm_medium');
 });
 
+test('sanitizeAndInspectHtml in low-bandwidth mode removes icon/manifest links that CSP would block', () => {
+  const rawHtml = `
+    <!doctype html>
+    <html>
+      <head>
+        <title>LB Page</title>
+        <link rel="icon" href="/favicon.ico" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <link rel="manifest" href="/manifest.json" />
+        <link rel="stylesheet" href="/site.css" />
+        <link rel="canonical" href="https://example.com/lb" />
+      </head>
+      <body><img src="https://example.com/pic.png" alt="A descriptive alt text" /><p>Body text.</p></body>
+    </html>
+  `;
+
+  const result = sanitizeAndInspectHtml({
+    rawHtml,
+    finalUrl: 'https://example.com/lb',
+    contentType: 'text/html',
+    rawBytes: Buffer.byteLength(rawHtml, 'utf8'),
+    strippedCookieHeaders: 0,
+    durationMs: 5,
+    initialStrippedParams: [],
+    shieldEnabled: true,
+    cosmeticBlocking: true,
+    stripTrackingParams: true,
+    lowBandwidth: true,
+    upgradedFromHttp: false,
+  });
+
+  assert.equal(result.kind, 'html');
+  assert.ok(result.sanitizedHtml.includes("img-src 'none'"));
+  assert.ok(!result.sanitizedHtml.includes('rel="icon"'));
+  assert.ok(!result.sanitizedHtml.includes('apple-touch-icon'));
+  assert.ok(!result.sanitizedHtml.includes('rel="manifest"'));
+  assert.ok(!result.sanitizedHtml.includes('site.css'));
+  assert.ok(!result.sanitizedHtml.includes('<img'));
+  assert.ok(result.sanitizedHtml.includes('[Image: A descriptive alt text]'));
+  // canonical has no fetch side effect and may stay, but must not break CSP
+  assert.ok(result.sanitizedHtml.includes('rel="canonical"'));
+});
+
+test('sanitizeAndInspectHtml removes media elements and CSP-blocked preloads in normal mode', () => {
+  const rawHtml = `
+    <!doctype html>
+    <html>
+      <head>
+        <title>Media Page</title>
+        <link rel="preload" as="script" href="https://cdn.example.com/app.js" />
+        <link rel="preload" as="font" href="https://cdn.example.com/font.woff2" />
+        <link rel="preload" as="fetch" href="https://api.example.com/data" />
+      </head>
+      <body>
+        <video poster="https://example.com/poster.jpg"><source src="https://cdn.example.com/v.webm" type="video/webm" /></video>
+        <audio src="https://cdn.example.com/a.mp3"></audio>
+        <img src="https://example.com/pic.png" alt="pic" />
+        <p>Text with enough content for the sanitizer to keep.</p>
+      </body>
+    </html>
+  `;
+
+  const result = sanitizeAndInspectHtml({
+    rawHtml,
+    finalUrl: 'https://example.com/media',
+    contentType: 'text/html',
+    rawBytes: Buffer.byteLength(rawHtml, 'utf8'),
+    strippedCookieHeaders: 0,
+    durationMs: 5,
+    initialStrippedParams: [],
+    shieldEnabled: true,
+    cosmeticBlocking: true,
+    stripTrackingParams: true,
+    lowBandwidth: false,
+    upgradedFromHttp: false,
+  });
+
+  assert.equal(result.kind, 'html');
+  assert.ok(!result.sanitizedHtml.includes('<video'));
+  assert.ok(!result.sanitizedHtml.includes('<audio'));
+  assert.ok(!result.sanitizedHtml.includes('<source'));
+  assert.ok(!result.sanitizedHtml.includes('as="script"'));
+  assert.ok(!result.sanitizedHtml.includes('as="fetch"'));
+  assert.ok(result.sanitizedHtml.includes('as="font"'));
+  assert.ok(result.sanitizedHtml.includes('<img'));
+  assert.ok(result.shieldReport.blockedItems.some((b) => b.category === 'Media'));
+  assert.ok(result.shieldReport.blockedItems.some((b) => b.reason === 'Preload blocked by CSP'));
+});
+
 test('safeDownloadFilename removes traversal and unsafe Windows characters', () => {
   assert.equal(safeDownloadFilename('../../secret/report:2026?.pdf'), 'report_2026_.pdf');
   assert.equal(safeDownloadFilename('   '), 'download');
