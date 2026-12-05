@@ -167,6 +167,15 @@ verification uncovered:
 
 `cargo test --release --lib` is now 18/18 (was 16).
 
+Packaging (`native-desktop/scripts/build-windows.ps1`):
+- `-Portable` copies the release exe to `neel-browser-main\NeelBrowser-Portable.exe`
+  (the smoke-test default target); `-Bundle` produces the NSIS installer.
+- The Tauri CLI is not a repo dependency (npm ERESOLVE with the existing tree),
+  so invoke it via `npx -y @tauri-apps/cli@2 build [--no-bundle|--bundles nsis]`
+  from `native-desktop/`. Both artifacts were built and the portable exe passed
+  the 10/10 smoke test: `NeelBrowser-Portable.exe` and
+  `src-tauri/target/release/bundle/nsis/Neel Browser_1.0.0_x64-setup.exe`.
+
 ## Notes
 
 - Native downloads use a Rust HTTP client (ureq) so they can report progress and
