@@ -2,7 +2,7 @@ import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import type { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import zlib from 'node:zlib';
 import {
   FETCH_TIMEOUT_MS,
@@ -453,6 +453,272 @@ function requestPinnedPublicUrl(
 
     req.end();
   });
+}
+
+export interface PinnedHttpStreamResult {
+  status: number;
+  statusMessage: string;
+  headers: http.IncomingHttpHeaders;
+  stream: Readable;
+}
+
+/**
+ * Like requestPinnedPublicUrl but returns the raw response stream without
+ * buffering or decompressing. Used for /api/download so large files stream
+ * through to the client (with Range support) instead of being buffered.
+ * 3xx responses are returned (stream destroyed) so the caller can follow them.
+ */
+function requestPinnedPublicUrlStream(
+  endpoint: ResolvedPublicEndpoint,
+  timeoutMs: number,
+  extraHeaders: Record<string, string> = {},
+): Promise<PinnedHttpStreamResult> {
+  return new Promise((resolve, reject) => {
+    const { url, address, family } = endpoint;
+    const isHttps = url.protocol === 'https:';
+    const transport = isHttps ? https : http;
+    let settled = false;
+
+    const pinnedLookup = (
+      _hostname: string,
+      options: unknown,
+      callback: (
+        err: NodeJS.ErrnoException | null,
+        addr: string | { address: string; family: number }[],
+        fam?: number,
+      ) => void,
+    ) => {
+      const wantsAll =
+        typeof options === 'object' &&
+        options !== null &&
+        (options as { all?: boolean }).all === true;
+      if (wantsAll) {
+        callback(null, [{ address, family }]);
+      } else {
+        callback(null, address, family);
+      }
+    };
+
+    const reqOptions: https.RequestOptions = {
+      protocol: url.protocol,
+      hostname: url.hostname,
+      port: url.port ? Number(url.port) : isHttps ? 443 : 80,
+      path: `${url.pathname || '/'}${url.search || ''}`,
+      method: 'GET',
+      headers: {
+        ...NEEL_FETCH_HEADERS,
+        // Downloads must not be content-encoded: Content-Length has to match
+        // the file bytes so progress and Range requests are accurate.
+        'Accept-Encoding': 'identity',
+        ...extraHeaders,
+        Host: url.host,
+      },
+      agent: false,
+      lookup: pinnedLookup as unknown as https.RequestOptions['lookup'],
+      ...(isHttps ? { servername: net.isIP(url.hostname) ? undefined : url.hostname } : {}),
+    };
+
+    const timer = setTimeout(() => {
+      req.destroy();
+      if (!settled) {
+        settled = true;
+        reject(new Error('Connection timed out.'));
+      }
+    }, timeoutMs);
+
+    const finish = (err: Error | null, result?: PinnedHttpStreamResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve(result!);
+    };
+
+    const req = transport.request(reqOptions, (res) => {
+      const status = res.statusCode ?? 0;
+      const statusMessage = res.statusMessage || '';
+      const headers = res.headers;
+
+      if (status < 200 || status >= 300) {
+        res.destroy();
+        finish(null, { status, statusMessage, headers, stream: Readable.from([]) });
+        return;
+      }
+
+      // Hard cap: abort the upstream if the file is absurdly large. Use a
+      // Transform instead of a `data` listener so the body stays paused for
+      // the caller (a `data` listener switches the stream to flowing mode and
+      // silently drops small bodies before the route can pipe them).
+      let wireBytes = 0;
+      const limiter = new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+          wireBytes += chunk.byteLength;
+          if (wireBytes > MAX_DOWNLOAD_BYTES * 2) {
+            callback(new Error('This file is too large to download.'));
+            return;
+          }
+          callback(null, chunk);
+        },
+      });
+      limiter.on('close', () => {
+        if (!res.destroyed) res.destroy();
+      });
+      res.on('error', (error) => limiter.destroy(error));
+      res.pipe(limiter);
+
+      finish(null, { status, statusMessage, headers, stream: limiter });
+    });
+
+    req.on('error', () => {
+      finish(new Error(`Could not establish a connection to ${url.hostname}.`));
+    });
+
+    req.end();
+  });
+}
+
+export interface PublicDownloadStream {
+  finalUrl: string;
+  status: number;
+  contentType: string;
+  contentLength: number | null;
+  contentDisposition: string | null;
+  acceptRanges: boolean;
+  contentRange: string | null;
+  stream: Readable;
+}
+
+/** Follow redirects and return an unbuffered upstream download stream. */
+export async function streamPublicDownload(
+  initialUrl: string,
+  rangeHeader?: string | null,
+): Promise<PublicDownloadStream> {
+  const deadline = Date.now() + TOTAL_FETCH_BUDGET_MS;
+  let currentUrl = initialUrl;
+  const visitedUrls = new Set<string>();
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const remainingBudget = deadline - Date.now();
+    if (remainingBudget <= 250) {
+      throw new Error('Connection timed out while downloading this file.');
+    }
+
+    const endpoint = await resolveSafePublicEndpoint(currentUrl);
+    const validated = endpoint.url;
+    const canonicalHop = validated.toString();
+    if (visitedUrls.has(canonicalHop)) {
+      throw new Error('This website redirected in a loop.');
+    }
+    visitedUrls.add(canonicalHop);
+
+    const res = await requestPinnedPublicUrlStream(
+      endpoint,
+      Math.min(FETCH_TIMEOUT_MS, remainingBudget),
+      rangeHeader ? { Range: rangeHeader } : {},
+    );
+
+    if (res.status >= 300 && res.status < 400) {
+      const rawLoc = res.headers.location;
+      const location = Array.isArray(rawLoc) ? rawLoc[0] : rawLoc;
+      res.stream.destroy();
+      if (!location) {
+        throw new Error('Redirect received without a destination URL.');
+      }
+      currentUrl = new URL(location, validated).toString();
+      continue;
+    }
+
+    if (res.status < 200 || res.status >= 300) {
+      // A 416 means the requested Range is already satisfied; surface it so the
+      // caller can treat the transfer as complete instead of a network error.
+      if (res.status === 416) {
+        const rawCt = res.headers['content-type'];
+        const rawCd = res.headers['content-disposition'];
+        const rawCr = res.headers['content-range'];
+        return {
+          finalUrl: canonicalHop,
+          status: res.status,
+          contentType: (
+            (Array.isArray(rawCt) ? rawCt[0] : rawCt) || 'application/octet-stream'
+          ).trim(),
+          contentLength: null,
+          contentDisposition: (Array.isArray(rawCd) ? rawCd[0] : rawCd) || null,
+          acceptRanges: true,
+          contentRange: (Array.isArray(rawCr) ? rawCr[0] : rawCr) || null,
+          stream: res.stream,
+        };
+      }
+      res.stream.destroy();
+      throw new Error(
+        `Remote site responded with HTTP ${res.status} (${res.statusMessage || 'Error'}).`,
+      );
+    }
+
+    const rawCt = res.headers['content-type'];
+    const rawCd = res.headers['content-disposition'];
+    const rawCl = res.headers['content-length'];
+    const rawAr = res.headers['accept-ranges'];
+    const rawCr = res.headers['content-range'];
+    const cl = Array.isArray(rawCl) ? rawCl[0] : rawCl;
+    return {
+      finalUrl: canonicalHop,
+      status: res.status,
+      contentType: ((Array.isArray(rawCt) ? rawCt[0] : rawCt) || 'application/octet-stream').trim(),
+      contentLength: cl ? Number(cl) || null : null,
+      contentDisposition: (Array.isArray(rawCd) ? rawCd[0] : rawCd) || null,
+      acceptRanges: typeof rawAr === 'string' && rawAr.toLowerCase().includes('bytes'),
+      contentRange: (Array.isArray(rawCr) ? rawCr[0] : rawCr) || null,
+      stream: res.stream,
+    };
+  }
+
+  throw new Error('Too many redirects while downloading this file.');
+}
+
+/**
+ * Yield the bytes [start..end] of a node stream (end null = to EOF). Used to
+ * serve Range requests locally when the upstream server ignores them.
+ */
+export async function* sliceStream(
+  stream: Readable,
+  start: number,
+  end: number | null,
+): AsyncGenerator<Buffer> {
+  let skipped = 0;
+  let sent = 0;
+  const limit = end === null ? Number.POSITIVE_INFINITY : end - start + 1;
+  for await (const chunk of stream) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    if (skipped + buf.length <= start) {
+      skipped += buf.length;
+      continue;
+    }
+    let offset = 0;
+    if (skipped < start) {
+      offset = start - skipped;
+      skipped = start;
+    }
+    const take = Math.min(buf.length - offset, limit - sent);
+    if (take > 0) {
+      yield buf.subarray(offset, offset + take);
+      sent += take;
+    }
+    if (sent >= limit) break;
+  }
+}
+
+export function filenameFromContentDisposition(header: string | null): string {
+  if (!header) return '';
+  const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  if (star?.[1]) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      // fall through to plain filename
+    }
+  }
+  const plain = /filename\s*=\s*"([^"]+)"/i.exec(header) || /filename\s*=\s*([^;]+)/i.exec(header);
+  return plain?.[1]?.trim() || '';
 }
 
 export interface PublicDocumentResult {

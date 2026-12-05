@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { createServer as createViteServer } from 'vite';
@@ -7,10 +8,17 @@ import { PORT, WORKSPACE_ROOT } from './server/config.ts';
 import {
   contentDispositionFor,
   fetchPublicDocument,
-  fetchPublicDownload,
+  filenameFromContentDisposition,
   parsePublicUrlSyntax,
   safeDownloadFilename,
+  sliceStream,
+  streamPublicDownload,
 } from './server/network.ts';
+import {
+  assessDownloadDanger,
+  contentRangeHeader,
+  parseRangeHeader,
+} from './server/downloadGuard.ts';
 import { sanitizeAndInspectHtml } from './server/sanitizer.ts';
 import { detectSearchEngineUrl, runPrivateSearch } from './server/search.ts';
 import { type StrippedParamEntry, stripTrackingQueryParams } from './server/shield.ts';
@@ -161,36 +169,155 @@ async function startServer() {
   app.get('/api/download', async (req: Request, res: Response) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
     const requestedName = typeof req.query.filename === 'string' ? req.query.filename.trim() : '';
+    const metaOnly = req.query.meta === '1';
+    const confirmDanger = req.query.confirm === '1';
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : null;
     if (!rawUrl || rawUrl.length > 2048) {
       res.status(400).json({ error: 'Please provide a valid public http:// or https:// URL.' });
       return;
     }
 
+    let upstream;
     try {
       const normalizedInput = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
       const parsed = parsePublicUrlSyntax(normalizedInput);
-      const result = await fetchPublicDownload(parsed.toString());
-
-      let derivedName = '';
-      try {
-        derivedName = decodeURIComponent(
-          new URL(result.finalUrl).pathname.split('/').filter(Boolean).pop() || '',
-        );
-      } catch {
-        // Use the requested name or fallback below.
-      }
-
-      const fileName = safeDownloadFilename(requestedName || derivedName);
-      res.status(200);
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Content-Type', result.contentType || 'application/octet-stream');
-      res.setHeader('Content-Disposition', contentDispositionFor(fileName));
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.send(result.buffer);
+      upstream = await streamPublicDownload(parsed.toString(), metaOnly ? null : rangeHeader);
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Unable to download this file through Neel Browser.';
       res.status(502).json({ error: message });
+      return;
+    }
+
+    let derivedName = '';
+    try {
+      derivedName = decodeURIComponent(
+        new URL(upstream.finalUrl).pathname.split('/').filter(Boolean).pop() || '',
+      );
+    } catch {
+      // Use the requested name or fallback below.
+    }
+    const cdName = filenameFromContentDisposition(upstream.contentDisposition);
+    const fileName = safeDownloadFilename(requestedName || cdName || derivedName);
+    const danger = assessDownloadDanger(fileName, upstream.contentType);
+
+    // Metadata probe: the UI checks size/type/danger before starting a download.
+    if (metaOnly) {
+      upstream.stream.destroy();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        fileName,
+        contentType: upstream.contentType,
+        totalBytes: upstream.contentLength,
+        finalUrl: upstream.finalUrl,
+        danger,
+      });
+      return;
+    }
+
+    // Dangerous files are blocked until the user explicitly keeps them.
+    if (danger && danger.level === 'dangerous' && !confirmDanger) {
+      upstream.stream.destroy();
+      res.status(403).json({ error: `Blocked for safety: ${danger.reason}.`, danger });
+      return;
+    }
+
+    // A 416 from the upstream means our Range is already satisfied; report it
+    // so the client can treat the download as complete.
+    if (upstream.status === 416) {
+      upstream.stream.destroy();
+      res.status(416);
+      if (upstream.contentRange) res.setHeader('Content-Range', upstream.contentRange);
+      res.json({ error: 'Range not satisfiable.' });
+      return;
+    }
+
+    const baseHeaders = () => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', upstream.contentType || 'application/octet-stream');
+      res.setHeader('Content-Disposition', contentDispositionFor(fileName));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (danger && danger.level === 'warning') {
+        res.setHeader('X-Neel-Danger', `warning: ${danger.reason}`);
+      }
+    };
+
+    const pipeStream = (stream: Readable) => {
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(502).json({ error: 'Download interrupted.' });
+        else res.destroy();
+      });
+      stream.pipe(res);
+    };
+
+    try {
+      if (upstream.status === 206 && upstream.contentRange) {
+        // Upstream honored the Range: pass the partial response through.
+        baseHeaders();
+        res.status(206);
+        res.setHeader('Content-Range', upstream.contentRange);
+        if (upstream.contentLength !== null)
+          res.setHeader('Content-Length', upstream.contentLength);
+        pipeStream(upstream.stream);
+        return;
+      }
+
+      if (rangeHeader && upstream.status === 200) {
+        // Upstream ignored the Range: slice the stream locally.
+        const total = upstream.contentLength;
+        const range = parseRangeHeader(rangeHeader, total);
+        if (!range || (range.start < 0 && !total)) {
+          // Unsatisfiable or suffix range without a known length: send everything.
+          baseHeaders();
+          res.status(200);
+          if (total !== null) res.setHeader('Content-Length', total);
+          pipeStream(upstream.stream);
+          return;
+        }
+        if (range.start < 0) {
+          // Suffix range: last N bytes.
+          const suffix = -range.start;
+          const start = Math.max(0, (total ?? 0) - suffix);
+          baseHeaders();
+          res.status(206);
+          res.setHeader(
+            'Content-Range',
+            contentRangeHeader({ start, end: total ? total - 1 : null }, total ?? 0),
+          );
+          if (total !== null) res.setHeader('Content-Length', total - start);
+          pipeStream(Readable.from(sliceStream(upstream.stream, start, total ? total - 1 : null)));
+          return;
+        }
+        if (total !== null && range.start >= total) {
+          upstream.stream.destroy();
+          res
+            .status(416)
+            .setHeader('Content-Range', `bytes */${total}`)
+            .json({ error: 'Range not satisfiable.' });
+          return;
+        }
+        baseHeaders();
+        res.status(206);
+        const end = range.end ?? (total !== null ? total - 1 : null);
+        if (total !== null) {
+          res.setHeader('Content-Range', contentRangeHeader({ start: range.start, end }, total));
+          res.setHeader('Content-Length', (end ?? total - 1) - range.start + 1);
+        }
+        pipeStream(Readable.from(sliceStream(upstream.stream, range.start, end)));
+        return;
+      }
+
+      baseHeaders();
+      res.status(200);
+      if (upstream.contentLength !== null) res.setHeader('Content-Length', upstream.contentLength);
+      pipeStream(upstream.stream);
+    } catch (err) {
+      upstream.stream.destroy();
+      const message =
+        err instanceof Error ? err.message : 'Unable to download this file through Neel Browser.';
+      if (!res.headersSent) res.status(502).json({ error: message });
+      else res.destroy();
     }
   });
 

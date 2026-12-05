@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   theme: 'system',
   tabPosition: 'top',
   haloColor: 'sky',
+  minTabWidthPx: 150,
   shieldEnabled: true,
   httpsOnly: true,
   cosmeticBlocking: true,
@@ -26,7 +27,12 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   searchEngine: 'duckduckgo',
   autoSleepMinutes: 15,
   shieldDisabledHosts: [],
+  blockDangerousDownloads: true,
+  askWhereToSave: false,
+  autoOpenDownloads: false,
 };
+
+export const MIN_TAB_WIDTH_RANGE = { min: 100, max: 240, step: 10 } as const;
 
 export const DEFAULT_WORKSPACES: BrowserWorkspace[] = [
   { id: 'ws-personal', name: 'Personal', icon: 'home' },
@@ -58,6 +64,19 @@ export function getInternalTitle(url: string): string {
   if (normalized === INTERNAL_ROUTES.DOWNLOADS) return 'Downloads';
   if (normalized === INTERNAL_ROUTES.SETTINGS) return 'Settings';
   return 'New Tab';
+}
+
+export function formatDownloadSpeed(bytesPerSec: number | null): string {
+  if (bytesPerSec === null || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '';
+  return `${formatBytes(bytesPerSec)}/s`;
+}
+
+export function downloadProgressPercent(item: {
+  receivedBytes: number;
+  totalBytes: number | null;
+}): number | null {
+  if (!item.totalBytes || item.totalBytes <= 0) return null;
+  return Math.min(100, Math.round((item.receivedBytes / item.totalBytes) * 100));
 }
 
 export function createBrowserTab(options?: {
@@ -254,7 +273,8 @@ export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${Math.round(bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export function formatRelativeTime(timestamp: number): string {

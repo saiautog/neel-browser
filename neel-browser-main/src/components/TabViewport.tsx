@@ -49,6 +49,12 @@ interface TabViewportProps {
   onOpenDownload: (item: DownloadItem) => void;
   onRevealDownload: (item: DownloadItem) => void;
   onClearDownloads: () => void;
+  onPauseDownload: (item: DownloadItem) => void;
+  onResumeDownload: (item: DownloadItem) => void;
+  onCancelDownload: (item: DownloadItem) => void;
+  onKeepDownload: (item: DownloadItem) => void;
+  onDiscardDownload: (item: DownloadItem) => void;
+  onChooseDownloadPath: (item: DownloadItem) => void;
 }
 
 export function TabViewport({
@@ -78,6 +84,12 @@ export function TabViewport({
   onOpenDownload,
   onRevealDownload,
   onClearDownloads,
+  onPauseDownload,
+  onResumeDownload,
+  onCancelDownload,
+  onKeepDownload,
+  onDiscardDownload,
+  onChooseDownloadPath,
 }: TabViewportProps) {
   if (tab.isSleeping) {
     return (
@@ -169,6 +181,12 @@ export function TabViewport({
         onRevealDownload={onRevealDownload}
         onClearDownloads={onClearDownloads}
         onPickDownloadFolder={onPickDownloadFolder}
+        onPauseDownload={onPauseDownload}
+        onResumeDownload={onResumeDownload}
+        onCancelDownload={onCancelDownload}
+        onKeepDownload={onKeepDownload}
+        onDiscardDownload={onDiscardDownload}
+        onChooseDownloadPath={onChooseDownloadPath}
       />
     );
   }

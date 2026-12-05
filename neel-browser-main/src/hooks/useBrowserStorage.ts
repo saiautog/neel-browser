@@ -116,7 +116,15 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.DOWNLOADS, JSON.stringify(downloads.slice(0, 200)));
+      // Private downloads are session-only and never written to disk. Blob URLs
+      // from web-mode downloads only live as long as the page, so drop them.
+      const persisted = downloads
+        .filter((item) => !item.isPrivate)
+        .slice(0, 200)
+        .map((item) =>
+          item.path && item.path.startsWith('blob:') ? { ...item, path: null } : item,
+        );
+      window.localStorage.setItem(STORAGE_KEYS.DOWNLOADS, JSON.stringify(persisted));
     } catch {
       // ignore
     }

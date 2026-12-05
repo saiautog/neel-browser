@@ -184,7 +184,12 @@ export interface HistoryRecord {
   visitedAt: number;
 }
 
-export type DownloadStatus = 'started' | 'finished' | 'failed';
+export type DownloadStatus = 'started' | 'paused' | 'finished' | 'failed' | 'cancelled' | 'blocked';
+
+export interface DownloadDanger {
+  level: 'dangerous' | 'warning';
+  reason: string;
+}
 
 export interface DownloadItem {
   id: string;
@@ -195,12 +200,20 @@ export interface DownloadItem {
   startedAt: number;
   completedAt: number | null;
   isPrivate: boolean;
+  receivedBytes: number;
+  totalBytes: number | null;
+  speedBytesPerSec: number | null;
+  danger: DownloadDanger | null;
+  mimeType: string | null;
+  /** Native mode: download is waiting for the user to pick a save location. */
+  awaitingPath: boolean;
 }
 
 export interface BrowserSettings {
   theme: ThemePreference;
   tabPosition: TabPosition;
   haloColor: HaloColor;
+  minTabWidthPx: number; // minimum width of a tab in the top bar before the strip scrolls
   shieldEnabled: boolean;
   httpsOnly: boolean;
   cosmeticBlocking: boolean;
@@ -209,4 +222,7 @@ export interface BrowserSettings {
   searchEngine: SearchEngineId;
   autoSleepMinutes: number; // 0 = Off
   shieldDisabledHosts: string[];
+  blockDangerousDownloads: boolean;
+  askWhereToSave: boolean; // native app: ask for a folder on every download
+  autoOpenDownloads: boolean; // open the file when a download completes
 }

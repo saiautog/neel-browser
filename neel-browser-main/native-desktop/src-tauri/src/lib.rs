@@ -1,4 +1,5 @@
 mod commands;
+mod downloads;
 mod shield;
 mod state;
 mod validation;
@@ -44,6 +45,13 @@ pub fn run() {
             commands::set_privacy_settings,
             commands::native_capabilities,
             commands::queue_download,
+            downloads::download_meta,
+            downloads::download_start,
+            downloads::download_pause,
+            downloads::download_resume,
+            downloads::download_cancel,
+            downloads::download_discard,
+            downloads::pick_download_path,
             commands::open_downloaded_file,
             commands::reveal_downloaded_file,
             commands::pick_download_folder,
@@ -233,5 +241,49 @@ mod tests {
             build_child_init_script(&PrivacySettings::default(), false, "tab-1", None, false);
         assert!(script.contains("open_child_tab"));
         assert!(script.contains("addEventListener('click'"));
+    }
+
+    #[test]
+    fn classifies_dangerous_downloads() {
+        use super::downloads::{assess_download_danger, file_extension};
+
+        assert_eq!(file_extension("archive.TAR.GZ"), "gz");
+        assert_eq!(file_extension("no-extension"), "");
+        assert_eq!(file_extension(".bashrc"), "");
+
+        let executable =
+            assess_download_danger("setup.exe", Some("application/octet-stream")).unwrap();
+        assert_eq!(executable.level, "dangerous");
+
+        let mime = assess_download_danger(
+            "payload.bin",
+            Some("application/x-msdownload; charset=binary"),
+        )
+        .unwrap();
+        assert_eq!(mime.level, "dangerous");
+
+        let archive = assess_download_danger("photos.zip", Some("application/zip")).unwrap();
+        assert_eq!(archive.level, "warning");
+
+        assert!(assess_download_danger("report.pdf", Some("application/pdf")).is_none());
+    }
+
+    #[test]
+    fn parses_content_disposition_filenames() {
+        use super::downloads::filename_from_content_disposition;
+
+        assert_eq!(
+            filename_from_content_disposition("attachment; filename=\"report.pdf\""),
+            Some("report.pdf".to_string())
+        );
+        assert_eq!(
+            filename_from_content_disposition("attachment; filename*=UTF-8''my%20file%20name.zip"),
+            Some("my file name.zip".to_string())
+        );
+        assert_eq!(
+            filename_from_content_disposition("inline; filename=plain.txt; size=12"),
+            Some("plain.txt".to_string())
+        );
+        assert_eq!(filename_from_content_disposition("attachment"), None);
     }
 }

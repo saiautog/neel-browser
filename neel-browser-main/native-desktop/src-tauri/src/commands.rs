@@ -101,6 +101,7 @@ fn spawn_download_watchdog(
                 is_private,
                 started_at: Some(started_at),
                 completed_at: Some(now_millis()),
+                ..Default::default()
             },
         );
     });
@@ -437,8 +438,44 @@ pub async fn open_native_tab(
             match event {
                 DownloadEvent::Requested { url, destination } => {
                     let scheme = url.scheme();
-                    if scheme != "http" && scheme != "https" && scheme != "blob" && scheme != "data"
-                    {
+                    if scheme == "http" || scheme == "https" {
+                        // Cancel WebView2's own transfer and run our managed
+                        // download so the UI gets progress, pause/resume and
+                        // cancel events.
+                        let suggested = destination
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .map(|name| name.to_string())
+                            .or_else(|| {
+                                url.path_segments()
+                                    .and_then(|segments| segments.last())
+                                    .map(|segment| segment.to_string())
+                            })
+                            .unwrap_or_else(|| "download".to_string());
+                        let url_string = url.to_string();
+                        let referer = tab_id.as_ref().and_then(|tab| {
+                            state_for_dl
+                                .lock()
+                                .ok()
+                                .and_then(|guard| guard.tab_urls.get(tab).cloned())
+                        });
+                        let app = app_for_dl.clone();
+                        let shared = Arc::clone(&state_for_dl);
+                        let tab = tab_id.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let _ = crate::downloads::handle_webview_download(
+                                &app,
+                                &shared,
+                                tab,
+                                is_private,
+                                &url_string,
+                                Some(suggested),
+                                referer,
+                            );
+                        });
+                        return false;
+                    }
+                    if scheme != "blob" && scheme != "data" {
                         return false;
                     }
                     let suggested = destination
@@ -488,6 +525,7 @@ pub async fn open_native_tab(
                             is_private,
                             started_at: Some(started_at),
                             completed_at: None,
+                            ..Default::default()
                         },
                     );
                     spawn_download_watchdog(
@@ -539,6 +577,7 @@ pub async fn open_native_tab(
                             is_private,
                             started_at: None,
                             completed_at: Some(now_millis()),
+                            ..Default::default()
                         },
                     );
                 }
@@ -734,93 +773,16 @@ pub async fn queue_download(
         )
     };
 
-    let suggested = file_name
-        .or_else(|| {
-            parsed
-                .path_segments()
-                .and_then(|segments| segments.last())
-                .map(|s| s.to_string())
-        })
-        .unwrap_or_else(|| "download".to_string());
-    let safe_name = sanitize_download_filename(&suggested);
-
-    let dl_dir = resolve_download_dir(&app);
-
-    let target = {
-        let mut guard = state.lock().map_err(|_| "State lock failed".to_string())?;
-        let target = unique_download_path(&dl_dir, &safe_name, &guard.reserved_download_paths);
-        guard
-            .reserved_download_paths
-            .insert(target.to_string_lossy().to_string());
-        if is_private {
-            guard
-                .private_downloads
-                .insert(target.to_string_lossy().to_string());
-        }
-        target
-    };
-
-    let final_name = target
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or(&safe_name)
-        .to_string();
-    let download_id = target.to_string_lossy().to_string();
-    let started_at = now_millis();
-
-    let _ = app.emit_to(
-        "main",
-        "neel:native-download",
-        NativeDownloadEvent {
-            id: download_id.clone(),
-            tab_id: Some(tab_id.clone()),
-            file_name: final_name.clone(),
-            status: "started".to_string(),
-            path: Some(target.to_string_lossy().to_string()),
-            url: Some(url.clone()),
-            is_private,
-            started_at: Some(started_at),
-            completed_at: None,
-        },
-    );
-
-    let app_for_dl = app.clone();
-    let target_for_dl = target.clone();
-    let url_for_dl = url.clone();
-    let tab_for_dl = tab_id.clone();
-    let referer_for_dl = referer.clone();
-
+    let shared = Arc::clone(&*state);
     tauri::async_runtime::spawn_blocking(move || {
-        let result = (|| -> Result<(), String> {
-            let mut request = ureq::get(&url_for_dl).set(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 NeelBrowser/1.0",
-            );
-            if let Some(ref source) = referer_for_dl {
-                request = request.set("Referer", source.as_str());
-            }
-            let response = request.call().map_err(|e| e.to_string())?;
-            let mut reader = response.into_reader();
-            let mut file = std::fs::File::create(&target_for_dl).map_err(|e| e.to_string())?;
-            std::io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
-            Ok(())
-        })();
-
-        let status = if result.is_ok() { "finished" } else { "failed" };
-        let _ = app_for_dl.emit_to(
-            "main",
-            "neel:native-download",
-            NativeDownloadEvent {
-                id: download_id,
-                tab_id: Some(tab_for_dl),
-                file_name: final_name,
-                status: status.to_string(),
-                path: Some(target_for_dl.to_string_lossy().to_string()),
-                url: Some(url_for_dl),
-                is_private,
-                started_at: Some(started_at),
-                completed_at: Some(now_millis()),
-            },
+        let _ = crate::downloads::handle_webview_download(
+            &app,
+            &shared,
+            Some(tab_id),
+            is_private,
+            &url,
+            file_name,
+            referer,
         );
     });
 
@@ -1140,6 +1102,8 @@ pub async fn set_privacy_settings(
             strip_tracking_params: settings.strip_tracking_params,
             low_bandwidth: settings.low_bandwidth,
             disabled_hosts: dedup.into_iter().collect(),
+            block_dangerous_downloads: settings.block_dangerous_downloads,
+            ask_where_to_save: settings.ask_where_to_save,
         };
         (
             guard.privacy.clone(),
@@ -1159,7 +1123,7 @@ pub async fn set_privacy_settings(
 
 /// Resolve the folder downloads are saved to: the user-chosen folder if set,
 /// otherwise the system Downloads folder.
-fn resolve_download_dir(app: &AppHandle) -> PathBuf {
+pub(crate) fn resolve_download_dir(app: &AppHandle) -> PathBuf {
     if let Ok(guard) = app.state::<SharedBrowserState>().lock() {
         if let Some(ref dir) = guard.download_dir {
             let path = PathBuf::from(dir);

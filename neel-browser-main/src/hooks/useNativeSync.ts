@@ -15,6 +15,7 @@ import {
   listenNativeOpenTab,
   listenNativeTitle,
   listenNativeWindowResize,
+  openDownloadedFile,
   type NativeViewportPane,
   setNativePrivacySettings,
   syncNativeViewport,
@@ -81,6 +82,8 @@ export function useNativeSync({
       stripTrackingParams: settings.stripTrackingParams,
       lowBandwidth: settings.lowBandwidth,
       disabledHosts: settings.shieldDisabledHosts,
+      blockDangerousDownloads: settings.blockDangerousDownloads,
+      askWhereToSave: settings.askWhereToSave,
     });
   }, [
     nativeMode,
@@ -90,6 +93,8 @@ export function useNativeSync({
     settings.stripTrackingParams,
     settings.lowBandwidth,
     settings.shieldDisabledHosts,
+    settings.blockDangerousDownloads,
+    settings.askWhereToSave,
   ]);
 
   useEffect(() => {
@@ -213,6 +218,13 @@ export function useNativeSync({
           typeof payload.isPrivate === 'boolean'
             ? payload.isPrivate
             : Boolean(tabsRef.current.find((tab) => tab.id === payload.tabId)?.isPrivate);
+        // "resumed" is just an active download again.
+        const status =
+          payload.status === 'resumed'
+            ? 'started'
+            : payload.status === 'progress'
+              ? 'started'
+              : payload.status;
 
         setDownloads((prev) => {
           let existingIndex = prev.findIndex((item) => item.id === downloadId);
@@ -227,12 +239,21 @@ export function useNativeSync({
           const next: DownloadItem = {
             id: downloadId,
             fileName: payload.fileName || existing?.fileName || 'download',
-            status: payload.status,
+            status,
             path: payload.path ?? existing?.path ?? null,
             url: eventUrl ?? existing?.url ?? null,
             startedAt: payload.startedAt ?? existing?.startedAt ?? Date.now(),
-            completedAt: payload.completedAt ?? existing?.completedAt ?? null,
+            completedAt:
+              status === 'finished' || status === 'failed' || status === 'cancelled'
+                ? (payload.completedAt ?? existing?.completedAt ?? Date.now())
+                : (existing?.completedAt ?? null),
             isPrivate,
+            receivedBytes: payload.receivedBytes ?? existing?.receivedBytes ?? 0,
+            totalBytes: payload.totalBytes ?? existing?.totalBytes ?? null,
+            speedBytesPerSec: payload.speedBytesPerSec ?? existing?.speedBytesPerSec ?? null,
+            danger: payload.danger ?? existing?.danger ?? null,
+            mimeType: payload.mimeType ?? existing?.mimeType ?? null,
+            awaitingPath: payload.awaitingPath ?? existing?.awaitingPath ?? false,
           };
           if (existing) {
             const updated = [...prev];
@@ -242,12 +263,19 @@ export function useNativeSync({
           return [next, ...prev].slice(0, 200);
         });
 
-        if (payload.status === 'started') {
+        if (payload.status === 'started' && !payload.awaitingPath) {
           flashNotice(`Downloading ${payload.fileName}...`);
         } else if (payload.status === 'finished') {
           flashNotice(`Saved ${payload.fileName} to Downloads`);
-        } else {
+          if (settings.autoOpenDownloads && payload.path) {
+            void openDownloadedFile(payload.path).catch(() => {});
+          }
+        } else if (payload.status === 'failed') {
           flashNotice(`Download failed: ${payload.fileName}`);
+        } else if (payload.status === 'cancelled') {
+          flashNotice(`Download cancelled: ${payload.fileName}`);
+        } else if (payload.status === 'blocked') {
+          flashNotice(`Blocked for safety: ${payload.fileName}`);
         }
       }).then((fn) => {
         unlistenDownload = fn;
@@ -267,6 +295,7 @@ export function useNativeSync({
     setHistory,
     tabsRef,
     updateTab,
+    settings.autoOpenDownloads,
   ]);
 
   useEffect(() => {

@@ -37,16 +37,39 @@ export interface NativeOpenTabEvent {
   generation?: number;
 }
 
+export interface NativeDownloadDanger {
+  level: 'dangerous' | 'warning';
+  reason: string;
+}
+
+export type NativeDownloadStatus =
+  'started' | 'progress' | 'paused' | 'resumed' | 'finished' | 'failed' | 'cancelled' | 'blocked';
+
 export interface NativeDownloadEvent {
   id: string;
   tabId?: string | null;
   fileName: string;
-  status: 'started' | 'finished' | 'failed';
+  status: NativeDownloadStatus;
   path?: string | null;
   url?: string | null;
   isPrivate?: boolean;
   startedAt?: number;
   completedAt?: number | null;
+  receivedBytes?: number;
+  totalBytes?: number | null;
+  speedBytesPerSec?: number | null;
+  danger?: NativeDownloadDanger | null;
+  mimeType?: string | null;
+  /** True when the download is waiting for the user to pick a save location. */
+  awaitingPath?: boolean;
+}
+
+export interface NativeDownloadMeta {
+  fileName: string;
+  contentType: string;
+  totalBytes: number | null;
+  finalUrl: string;
+  danger: NativeDownloadDanger | null;
 }
 
 export interface NativePrivacySettingsPayload {
@@ -56,6 +79,8 @@ export interface NativePrivacySettingsPayload {
   stripTrackingParams: boolean;
   lowBandwidth: boolean;
   disabledHosts: string[];
+  blockDangerousDownloads?: boolean;
+  askWhereToSave?: boolean;
 }
 
 export interface NativeCapabilities {
@@ -292,6 +317,52 @@ export async function pickDownloadFolder(): Promise<string | null> {
 
 export async function setDownloadFolder(path: string): Promise<void> {
   await invokeTauriRequired<void>('set_download_folder', { path });
+}
+
+/** Probe a download URL (size, type, danger) without transferring the body. */
+export async function downloadMeta(url: string): Promise<NativeDownloadMeta | null> {
+  return (await invokeTauri<NativeDownloadMeta>('download_meta', { url })) ?? null;
+}
+
+/** Start (or re-start after a block/path pick) a managed native download. */
+export async function downloadStart(params: {
+  id: string;
+  url: string;
+  path?: string | null;
+  fileName?: string;
+  isPrivate?: boolean;
+  confirmDanger?: boolean;
+}): Promise<void> {
+  await invokeTauriRequired<void>('download_start', {
+    id: params.id,
+    url: params.url,
+    path: params.path ?? null,
+    fileName: params.fileName ?? null,
+    isPrivate: Boolean(params.isPrivate),
+    confirmDanger: Boolean(params.confirmDanger),
+  });
+}
+
+export async function downloadPause(id: string): Promise<void> {
+  await invokeTauriRequired<void>('download_pause', { id });
+}
+
+export async function downloadResume(id: string): Promise<void> {
+  await invokeTauriRequired<void>('download_resume', { id });
+}
+
+export async function downloadCancel(id: string): Promise<void> {
+  await invokeTauriRequired<void>('download_cancel', { id });
+}
+
+/** Drop a blocked/awaiting download server-side (no file is written). */
+export async function downloadDiscard(id: string): Promise<void> {
+  await invokeTauri('download_discard', { id });
+}
+
+/** Native "save as" dialog; returns the full file path or null if cancelled. */
+export async function pickDownloadPath(suggestedName: string): Promise<string | null> {
+  return (await invokeTauri<string | null>('pick_download_path', { suggestedName })) ?? null;
 }
 
 export function listenNativeWindowResize(callback: () => void): Promise<() => void> {

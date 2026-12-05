@@ -39,6 +39,7 @@ interface TabStripProps {
   onMoveTabToWorkspace: (tabId: string, workspaceId: string) => void;
   onNewTab: () => void;
   nativeMode: boolean;
+  minTabWidthPx: number;
 }
 
 interface TabContextMenuState {
@@ -66,6 +67,7 @@ export function TabStrip({
   onMoveTabToWorkspace,
   onNewTab,
   nativeMode,
+  minTabWidthPx,
 }: TabStripProps) {
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -321,7 +323,7 @@ export function TabStrip({
 
     const tabContainerClass = isVertical
       ? 'group flex items-center gap-2 h-8 w-full px-2.5 rounded-md cursor-pointer transition-colors relative shrink-0'
-      : `group flex items-center gap-1.5 h-[31px] min-w-[116px] max-w-[216px] px-2.5 cursor-pointer transition-colors relative ${
+      : `group flex items-center gap-1.5 h-[31px] px-2.5 cursor-pointer transition-colors relative shrink-0 ${
           isBottom ? 'rounded-b-md' : 'rounded-t-md'
         }`;
 
@@ -365,6 +367,10 @@ export function TabStrip({
             isActive || isInSplit ? '1px solid var(--border-subtle)' : '1px solid transparent',
           marginBottom: !isBottom && isActive ? '-1px' : '0px',
           marginTop: isBottom && isActive ? '-1px' : '0px',
+          // User-configured minimum tab width; the strip scrolls past it instead
+          // of shrinking tabs further (pinned tabs stay compact).
+          minWidth: tab.isPinned ? 36 : minTabWidthPx,
+          maxWidth: tab.isPinned ? 36 : Math.max(minTabWidthPx + 80, 216),
         };
 
     return (

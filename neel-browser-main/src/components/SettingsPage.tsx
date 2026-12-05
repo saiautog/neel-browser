@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
+  Download,
   HardDriveDownload,
   Loader2,
   Monitor,
@@ -24,7 +25,7 @@ import type {
   TabPosition,
   ThemePreference,
 } from '../types/browser';
-import { HALO_COLOR_OPTIONS, SEARCH_ENGINES } from '../utils/browserHelpers';
+import { HALO_COLOR_OPTIONS, MIN_TAB_WIDTH_RANGE, SEARCH_ENGINES } from '../utils/browserHelpers';
 import {
   checkForUpdates,
   CURRENT_VERSION,
@@ -41,12 +42,13 @@ interface SettingsPageProps {
   onRemoveDisabledHost: (hostname: string) => void;
 }
 
-type SettingsSectionId = 'appearance' | 'privacy' | 'search-memory' | 'desktop';
+type SettingsSectionId = 'appearance' | 'privacy' | 'search-memory' | 'downloads' | 'desktop';
 
 const SECTION_NAV: { id: SettingsSectionId; label: string; Icon: typeof Palette }[] = [
   { id: 'appearance', label: 'Appearance', Icon: Palette },
   { id: 'privacy', label: 'Privacy & Shield', Icon: Shield },
   { id: 'search-memory', label: 'Search & Memory', Icon: SlidersHorizontal },
+  { id: 'downloads', label: 'Downloads', Icon: Download },
   { id: 'desktop', label: 'Desktop App', Icon: HardDriveDownload },
 ];
 
@@ -90,6 +92,24 @@ const SLEEP_OPTIONS: ModernSelectOption<number>[] = [
   { value: 30, label: '30 minutes', hint: 'Sleep only long-idle tabs' },
 ];
 
+const DOWNLOAD_TOGGLES = [
+  {
+    key: 'blockDangerousDownloads',
+    title: 'Block dangerous downloads',
+    desc: 'Executable and script files (.exe, .bat, .js, archives with code, ...) are blocked until you choose “Keep anyway”.',
+  },
+  {
+    key: 'askWhereToSave',
+    title: 'Ask where to save each file',
+    desc: 'Show a save-location picker for every download instead of using the default download folder.',
+  },
+  {
+    key: 'autoOpenDownloads',
+    title: 'Open files when downloads complete',
+    desc: 'Automatically open a finished download when it is safe to preview (native app opens the file; web mode opens a preview tab for documents, images, and text).',
+  },
+] as const;
+
 const PRIVACY_TOGGLES = [
   {
     key: 'shieldEnabled',
@@ -132,6 +152,7 @@ export function SettingsPage({
   const appearanceRef = useRef<HTMLElement | null>(null);
   const privacyRef = useRef<HTMLElement | null>(null);
   const searchMemoryRef = useRef<HTMLElement | null>(null);
+  const downloadsRef = useRef<HTMLElement | null>(null);
   const desktopRef = useRef<HTMLElement | null>(null);
 
   const jumpToSection = (sectionId: SettingsSectionId) => {
@@ -140,6 +161,7 @@ export function SettingsPage({
       appearance: appearanceRef,
       privacy: privacyRef,
       'search-memory': searchMemoryRef,
+      downloads: downloadsRef,
       desktop: desktopRef,
     };
     refMap[sectionId].current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -350,6 +372,49 @@ export function SettingsPage({
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Minimum Tab Width */}
+                <div className="p-5 space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                        Minimum tab width
+                      </div>
+                      <div
+                        className="text-xs mt-0.5 leading-relaxed"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Tabs shrink down to this width as more tabs open, then the tab strip scrolls
+                        sideways instead of shrinking further.
+                      </div>
+                    </div>
+                    <span
+                      className="text-xs font-medium shrink-0 tabular-nums"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {settings.minTabWidthPx}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={MIN_TAB_WIDTH_RANGE.min}
+                    max={MIN_TAB_WIDTH_RANGE.max}
+                    step={MIN_TAB_WIDTH_RANGE.step}
+                    value={settings.minTabWidthPx}
+                    aria-label="Minimum tab width in pixels"
+                    onChange={(event) =>
+                      onUpdateSettings({ minTabWidthPx: Number(event.target.value) })
+                    }
+                    className="w-full accent-[var(--accent)] cursor-pointer"
+                  />
+                  <div
+                    className="flex justify-between text-[10px] tabular-nums"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <span>{MIN_TAB_WIDTH_RANGE.min}px</span>
+                    <span>{MIN_TAB_WIDTH_RANGE.max}px</span>
                   </div>
                 </div>
 
@@ -636,6 +701,87 @@ export function SettingsPage({
                     minWidthClass="w-full sm:w-[228px]"
                   />
                 </div>
+              </div>
+            </section>
+
+            {/* Section 3b: Downloads */}
+            <section
+              ref={downloadsRef}
+              onMouseEnter={() => setActiveSection('downloads')}
+              className="space-y-3.5 scroll-mt-8"
+            >
+              <div>
+                <h2
+                  className="font-display font-semibold text-base tracking-tight"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Downloads
+                </h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Safety checks, save location, and what happens when a file finishes downloading.
+                </p>
+              </div>
+
+              <div
+                className="rounded-xl border divide-y"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                {DOWNLOAD_TOGGLES.map((item) => {
+                  const checked = settings[item.key];
+                  return (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-6 p-5"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="min-w-0">
+                        <div
+                          className="text-sm font-medium"
+                          style={{ color: 'var(--text-primary)' }}
+                        >
+                          {item.title}
+                        </div>
+                        <div
+                          className="text-xs mt-0.5 leading-relaxed"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {item.desc}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span
+                          className="text-xs font-medium w-7 text-right tabular-nums"
+                          style={{
+                            color: checked ? 'var(--accent-text)' : 'var(--text-muted)',
+                          }}
+                        >
+                          {checked ? 'On' : 'Off'}
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={checked}
+                          aria-label={item.title}
+                          onClick={() => onUpdateSettings({ [item.key]: !checked })}
+                          className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                          style={{
+                            backgroundColor: checked ? 'var(--accent)' : 'var(--border-strong)',
+                          }}
+                        >
+                          <span
+                            className={`inline-block h-4.5 w-4.5 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                              checked ? 'translate-x-5.5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </section>
 

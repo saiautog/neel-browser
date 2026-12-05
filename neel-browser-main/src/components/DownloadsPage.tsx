@@ -1,16 +1,9 @@
 import { useMemo, useState } from 'react';
-import {
-  CheckCircle2,
-  Download,
-  ExternalLink,
-  FolderOpen,
-  Loader2,
-  Search,
-  Trash2,
-  XCircle,
-} from 'lucide-react';
+import { Download, FolderOpen, Search, Trash2 } from 'lucide-react';
 import type { DownloadItem } from '../types/browser';
-import { formatRelativeTime, getHostnameLabel } from '../utils/browserHelpers';
+import { getHostnameLabel } from '../utils/browserHelpers';
+import { DownloadItemControls } from './DownloadItemControls';
+import { downloadStatusMeta } from '../utils/downloadStatus';
 
 interface DownloadsPageProps {
   downloads: DownloadItem[];
@@ -21,16 +14,12 @@ interface DownloadsPageProps {
   onRevealDownload: (item: DownloadItem) => void;
   onClearDownloads: () => void;
   onPickDownloadFolder?: () => void;
-}
-
-function statusMeta(item: DownloadItem) {
-  if (item.status === 'finished') {
-    return { label: 'Completed', color: 'var(--success)', icon: CheckCircle2 };
-  }
-  if (item.status === 'failed') {
-    return { label: 'Failed', color: 'var(--danger)', icon: XCircle };
-  }
-  return { label: 'Downloading', color: 'var(--accent-text)', icon: Loader2 };
+  onPauseDownload: (item: DownloadItem) => void;
+  onResumeDownload: (item: DownloadItem) => void;
+  onCancelDownload: (item: DownloadItem) => void;
+  onKeepDownload: (item: DownloadItem) => void;
+  onDiscardDownload: (item: DownloadItem) => void;
+  onChooseDownloadPath: (item: DownloadItem) => void;
 }
 
 export function DownloadsPage({
@@ -42,6 +31,12 @@ export function DownloadsPage({
   onRevealDownload,
   onClearDownloads,
   onPickDownloadFolder,
+  onPauseDownload,
+  onResumeDownload,
+  onCancelDownload,
+  onKeepDownload,
+  onDiscardDownload,
+  onChooseDownloadPath,
 }: DownloadsPageProps) {
   const [query, setQuery] = useState('');
 
@@ -56,9 +51,13 @@ export function DownloadsPage({
     });
   }, [downloads, query]);
 
-  const activeCount = downloads.filter((item) => item.status === 'started').length;
+  const activeCount = downloads.filter(
+    (item) => item.status === 'started' || item.status === 'paused',
+  ).length;
   const completedCount = downloads.filter((item) => item.status === 'finished').length;
-  const failedCount = downloads.filter((item) => item.status === 'failed').length;
+  const failedCount = downloads.filter(
+    (item) => item.status === 'failed' || item.status === 'blocked',
+  ).length;
 
   return (
     <div className="h-full overflow-y-auto" style={{ backgroundColor: 'var(--bg-canvas)' }}>
@@ -82,7 +81,7 @@ export function DownloadsPage({
                 <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                   {downloads.length === 0
                     ? 'Files you download will be listed here.'
-                    : `${completedCount} completed · ${activeCount} active · ${failedCount} failed`}
+                    : `${completedCount} completed · ${activeCount} active · ${failedCount} failed/blocked`}
                 </p>
               </div>
             </div>
@@ -180,7 +179,8 @@ export function DownloadsPage({
               No downloads yet
             </h2>
             <p className="text-xs mt-1 max-w-sm mx-auto" style={{ color: 'var(--text-muted)' }}>
-              When you download a file, it will appear here with its status and actions to open it.
+              When you download a file, it will appear here with live progress and actions to open,
+              pause, or cancel it.
             </p>
           </div>
         ) : filtered.length === 0 ? (
@@ -200,9 +200,8 @@ export function DownloadsPage({
             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
           >
             {filtered.map((item) => {
-              const meta = statusMeta(item);
+              const meta = downloadStatusMeta(item);
               const StatusIcon = meta.icon;
-              const source = item.url ? getHostnameLabel(item.url) : '';
               return (
                 <div
                   key={item.id}
@@ -219,84 +218,25 @@ export function DownloadsPage({
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <p
-                        className="text-sm font-medium truncate font-mono-tabular"
-                        title={item.fileName}
-                        style={{ color: 'var(--text-primary)' }}
-                      >
-                        {item.fileName}
-                      </p>
-                      {item.isPrivate && (
-                        <span
-                          className="text-[9px] font-medium px-1.5 py-0.5 rounded shrink-0"
-                          style={{
-                            backgroundColor: 'var(--accent-soft)',
-                            color: 'var(--accent-text)',
-                          }}
-                        >
-                          Private
-                        </span>
-                      )}
-                    </div>
-
-                    <div
-                      className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[11px]"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      <span style={{ color: meta.color }}>{meta.label}</span>
-                      <span>·</span>
-                      <span>{formatRelativeTime(item.startedAt)}</span>
-                      {source && (
-                        <>
-                          <span>·</span>
-                          <span className="truncate">{source}</span>
-                        </>
-                      )}
-                    </div>
-
                     <p
-                      className="mt-1 text-[10.5px] truncate font-mono-tabular"
-                      title={item.path ?? item.url ?? ''}
-                      style={{ color: 'var(--text-muted)' }}
+                      className="text-sm font-medium truncate font-mono-tabular"
+                      title={item.fileName}
+                      style={{ color: 'var(--text-primary)' }}
                     >
-                      {item.path ?? item.url ?? 'Preparing file...'}
+                      {item.fileName}
                     </p>
-
-                    <div className="flex flex-wrap items-center gap-3 mt-2">
-                      <button
-                        type="button"
-                        onClick={() => onOpenDownload(item)}
-                        disabled={item.status === 'started'}
-                        className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-[11px] font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 hover:bg-[var(--bg-surface-hover)]"
-                        style={{
-                          borderColor: 'var(--border-subtle)',
-                          color: 'var(--text-primary)',
-                        }}
-                      >
-                        {item.path && nativeMode ? (
-                          <FolderOpen className="w-3.5 h-3.5" />
-                        ) : (
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        )}
-                        <span>{item.path && nativeMode ? 'Open file' : 'Open source'}</span>
-                      </button>
-
-                      {item.path && nativeMode && (
-                        <button
-                          type="button"
-                          onClick={() => onRevealDownload(item)}
-                          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-[11px] font-medium cursor-pointer hover:bg-[var(--bg-surface-hover)]"
-                          style={{
-                            borderColor: 'var(--border-subtle)',
-                            color: 'var(--text-secondary)',
-                          }}
-                        >
-                          <FolderOpen className="w-3.5 h-3.5" />
-                          <span>Show in folder</span>
-                        </button>
-                      )}
-                    </div>
+                    <DownloadItemControls
+                      item={item}
+                      nativeMode={nativeMode}
+                      onOpen={onOpenDownload}
+                      onReveal={onRevealDownload}
+                      onPause={onPauseDownload}
+                      onResume={onResumeDownload}
+                      onCancel={onCancelDownload}
+                      onKeep={onKeepDownload}
+                      onDiscard={onDiscardDownload}
+                      onChoosePath={onChooseDownloadPath}
+                    />
                   </div>
                 </div>
               );

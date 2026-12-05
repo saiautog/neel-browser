@@ -1,15 +1,8 @@
-import {
-  CheckCircle2,
-  Download,
-  ExternalLink,
-  FolderOpen,
-  Loader2,
-  Trash2,
-  X,
-  XCircle,
-} from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import type { DownloadItem } from '../types/browser';
-import { formatRelativeTime, getHostnameLabel } from '../utils/browserHelpers';
+import { DownloadItemControls } from './DownloadItemControls';
+import { downloadStatusMeta } from '../utils/downloadStatus';
+import { Trash2 } from 'lucide-react';
 
 interface DownloadsPopoverProps {
   downloads: DownloadItem[];
@@ -19,32 +12,13 @@ interface DownloadsPopoverProps {
   onRevealDownload: (item: DownloadItem) => void;
   onClearDownloads: () => void;
   onOpenDownloadsPage: () => void;
+  onPauseDownload: (item: DownloadItem) => void;
+  onResumeDownload: (item: DownloadItem) => void;
+  onCancelDownload: (item: DownloadItem) => void;
+  onKeepDownload: (item: DownloadItem) => void;
+  onDiscardDownload: (item: DownloadItem) => void;
+  onChooseDownloadPath: (item: DownloadItem) => void;
   onClose: () => void;
-}
-
-function statusMeta(item: DownloadItem) {
-  if (item.status === 'finished') {
-    return {
-      label: 'Completed',
-      color: 'var(--success)',
-      background: 'var(--success-soft, rgba(22, 163, 74, 0.12))',
-      icon: CheckCircle2,
-    };
-  }
-  if (item.status === 'failed') {
-    return {
-      label: 'Failed',
-      color: 'var(--danger)',
-      background: 'var(--danger-soft)',
-      icon: XCircle,
-    };
-  }
-  return {
-    label: 'Downloading',
-    color: 'var(--accent-text)',
-    background: 'var(--accent-soft)',
-    icon: Loader2,
-  };
 }
 
 export function DownloadsPopover({
@@ -55,9 +29,17 @@ export function DownloadsPopover({
   onRevealDownload,
   onClearDownloads,
   onOpenDownloadsPage,
+  onPauseDownload,
+  onResumeDownload,
+  onCancelDownload,
+  onKeepDownload,
+  onDiscardDownload,
+  onChooseDownloadPath,
   onClose,
 }: DownloadsPopoverProps) {
-  const activeCount = downloads.filter((item) => item.status === 'started').length;
+  const activeCount = downloads.filter(
+    (item) => item.status === 'started' || item.status === 'paused',
+  ).length;
   const trackingUnavailable = nativeMode && !downloadsSupported;
 
   return (
@@ -117,9 +99,8 @@ export function DownloadsPopover({
       ) : (
         <div className="max-h-[360px] overflow-y-auto">
           {downloads.map((item) => {
-            const meta = statusMeta(item);
+            const meta = downloadStatusMeta(item);
             const StatusIcon = meta.icon;
-            const source = item.url ? getHostnameLabel(item.url) : '';
             return (
               <div
                 key={item.id}
@@ -136,78 +117,26 @@ export function DownloadsPopover({
                 </div>
 
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <p
-                      className="text-xs font-medium truncate font-mono-tabular"
-                      title={item.fileName}
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {item.fileName}
-                    </p>
-                    {item.isPrivate && (
-                      <span
-                        className="text-[9px] px-1 py-0.5 rounded shrink-0 font-medium"
-                        style={{
-                          backgroundColor: 'var(--accent-soft)',
-                          color: 'var(--accent-text)',
-                        }}
-                      >
-                        Private
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className="flex items-center gap-1.5 mt-0.5 text-[10.5px]"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    <span style={{ color: meta.color }}>{meta.label}</span>
-                    <span>·</span>
-                    <span>{formatRelativeTime(item.startedAt)}</span>
-                    {source && (
-                      <>
-                        <span>·</span>
-                        <span className="truncate">{source}</span>
-                      </>
-                    )}
-                  </div>
                   <p
-                    className="mt-1 text-[10px] truncate font-mono-tabular"
-                    title={item.path ?? item.url ?? ''}
-                    style={{ color: 'var(--text-muted)' }}
+                    className="text-xs font-medium truncate font-mono-tabular"
+                    title={item.fileName}
+                    style={{ color: 'var(--text-primary)' }}
                   >
-                    {item.path ?? item.url ?? 'Preparing file...'}
+                    {item.fileName}
                   </p>
-
-                  <div className="flex items-center gap-3 mt-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onOpenDownload(item)}
-                      disabled={item.status === 'started'}
-                      className="inline-flex items-center gap-1 text-[10.5px] font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 hover:underline"
-                      style={{
-                        color:
-                          item.path && nativeMode ? 'var(--accent-text)' : 'var(--text-secondary)',
-                      }}
-                    >
-                      {item.path && nativeMode ? (
-                        <FolderOpen className="w-3 h-3" />
-                      ) : (
-                        <ExternalLink className="w-3 h-3" />
-                      )}
-                      <span>{item.path && nativeMode ? 'Open file' : 'Open source'}</span>
-                    </button>
-                    {item.path && nativeMode && (
-                      <button
-                        type="button"
-                        onClick={() => onRevealDownload(item)}
-                        className="inline-flex items-center gap-1 text-[10.5px] font-medium cursor-pointer hover:underline"
-                        style={{ color: 'var(--text-secondary)' }}
-                      >
-                        <FolderOpen className="w-3 h-3" />
-                        <span>Show in folder</span>
-                      </button>
-                    )}
-                  </div>
+                  <DownloadItemControls
+                    item={item}
+                    nativeMode={nativeMode}
+                    compact
+                    onOpen={onOpenDownload}
+                    onReveal={onRevealDownload}
+                    onPause={onPauseDownload}
+                    onResume={onResumeDownload}
+                    onCancel={onCancelDownload}
+                    onKeep={onKeepDownload}
+                    onDiscard={onDiscardDownload}
+                    onChoosePath={onChooseDownloadPath}
+                  />
                 </div>
               </div>
             );

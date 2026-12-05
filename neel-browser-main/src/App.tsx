@@ -848,8 +848,19 @@ export default function App() {
     handleClearDownloads,
     handleWebDownload,
     handlePickDownloadFolder,
+    handlePauseDownload,
+    handleResumeDownload,
+    handleCancelDownload,
+    handleKeepDownload,
+    handleDiscardDownload,
+    handleChooseDownloadPath,
     downloadFolder,
-  } = useDownloads({ nativeMode, setDownloads, flashNotice });
+  } = useDownloads({
+    nativeMode,
+    getSettings: () => settingsRef.current,
+    setDownloads,
+    flashNotice,
+  });
 
   const handleToggleLowBandwidth = useCallback(() => {
     const currentSettings = settingsRef.current;
@@ -873,6 +884,8 @@ export default function App() {
           stripTrackingParams: nextSettings.stripTrackingParams,
           lowBandwidth: nextSettings.lowBandwidth,
           disabledHosts: nextSettings.shieldDisabledHosts,
+          blockDangerousDownloads: nextSettings.blockDangerousDownloads,
+          askWhereToSave: nextSettings.askWhereToSave,
         }).then(() => reloadNativeWithFreshGeneration(currentTab.id));
       } else {
         void navigateTabToUrl(currentTab.id, currentTab.url, {
@@ -941,6 +954,8 @@ export default function App() {
             stripTrackingParams: nextSettings.stripTrackingParams,
             lowBandwidth: nextSettings.lowBandwidth,
             disabledHosts: nextSettings.shieldDisabledHosts,
+            blockDangerousDownloads: nextSettings.blockDangerousDownloads,
+            askWhereToSave: nextSettings.askWhereToSave,
           }).then(() => reloadNativeWithFreshGeneration(currentTab.id));
         } else {
           void navigateTabToUrl(currentTab.id, currentTab.url, {
@@ -1014,6 +1029,12 @@ export default function App() {
       onClearHistory={() => setHistory([])}
       onOpenDownload={handleOpenDownload}
       onRevealDownload={handleRevealDownload}
+      onPauseDownload={handlePauseDownload}
+      onResumeDownload={handleResumeDownload}
+      onCancelDownload={handleCancelDownload}
+      onKeepDownload={handleKeepDownload}
+      onDiscardDownload={handleDiscardDownload}
+      onChooseDownloadPath={handleChooseDownloadPath}
       onClearDownloads={handleClearDownloads}
     />
   );
@@ -1047,6 +1068,7 @@ export default function App() {
         onMoveTabToWorkspace={handleMoveTabToWorkspace}
         onNewTab={() => handleNewTab(false)}
         nativeMode={nativeMode}
+        minTabWidthPx={settings.minTabWidthPx}
       />
 
       {activePopover === 'workspace' && (
@@ -1296,6 +1318,12 @@ export default function App() {
             onOpenDownload={handleOpenDownload}
             onRevealDownload={handleRevealDownload}
             onClearDownloads={handleClearDownloads}
+            onPauseDownload={handlePauseDownload}
+            onResumeDownload={handleResumeDownload}
+            onCancelDownload={handleCancelDownload}
+            onKeepDownload={handleKeepDownload}
+            onDiscardDownload={handleDiscardDownload}
+            onChooseDownloadPath={handleChooseDownloadPath}
             onOpenDownloadsPage={() => {
               setActivePopover('none');
               void navigateTabToUrl(activeTab.id, INTERNAL_ROUTES.DOWNLOADS, { pushHistory: true });

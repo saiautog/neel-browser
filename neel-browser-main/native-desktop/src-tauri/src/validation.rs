@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use url::Url;
 
-use crate::state::ViewportRect;
+use crate::state::{SharedBrowserState, ViewportRect};
 
 pub fn webview_label_for_tab(tab_id: &str) -> String {
     let clean: String = tab_id
@@ -192,7 +192,17 @@ pub fn validated_download_path(app: &AppHandle, raw_path: &str) -> Result<PathBu
         .canonicalize()
         .map_err(|_| "That downloaded file no longer exists.".to_string())?;
 
-    if !canonical_path.starts_with(&canonical_dir) {
+    let known_download = app
+        .state::<SharedBrowserState>()
+        .lock()
+        .map(|guard| {
+            guard
+                .downloaded_paths
+                .contains(&canonical_path.to_string_lossy().to_string())
+        })
+        .unwrap_or(false);
+
+    if !canonical_path.starts_with(&canonical_dir) && !known_download {
         return Err("Refusing to open a file outside the download folder.".to_string());
     }
     if !canonical_path.is_file() {
