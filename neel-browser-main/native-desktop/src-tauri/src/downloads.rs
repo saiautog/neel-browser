@@ -7,6 +7,7 @@
 //! the UI can show percent, speed, pause/resume, cancel, danger warnings and
 //! "save as" support.
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -15,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use url::Url;
 
@@ -44,6 +45,85 @@ fn next_download_id() -> String {
 
 fn emit(app: &AppHandle, event: NativeDownloadEvent) {
     let _ = app.emit_to("main", DOWNLOAD_EVENT, event);
+}
+
+// ---------------------------------------------------------------------------
+// Cookie forwarding
+// ---------------------------------------------------------------------------
+
+/// Build a `Cookie` header value from webview cookies. Returns None when the
+/// list is empty so requests stay free of empty headers.
+pub fn cookie_header_from(cookies: &[tauri::webview::Cookie<'static>]) -> Option<String> {
+    let header = cookies
+        .iter()
+        .filter(|cookie| !cookie.name().is_empty())
+        .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
+        .collect::<Vec<_>>()
+        .join("; ");
+    if header.is_empty() {
+        None
+    } else {
+        Some(header)
+    }
+}
+
+/// Cookies the browser would send for `url`, read from the shared WebView2
+/// profile jar so downloads from logged-in sessions keep working. Must be
+/// called off the main thread (the dispatcher call blocks on the UI loop).
+fn webview_cookie_header(
+    app: &AppHandle,
+    url: &Url,
+    tab_label: Option<&str>,
+) -> Option<String> {
+    let webview = tab_label
+        .and_then(|label| app.get_webview(label))
+        .or_else(|| app.webviews().into_iter().next().map(|(_, webview)| webview))?;
+    let cookies = webview.cookies_for_url(url.clone()).ok()?;
+    cookie_header_from(&cookies)
+}
+
+// ---------------------------------------------------------------------------
+// Downloaded-path persistence
+// ---------------------------------------------------------------------------
+
+const DOWNLOADED_PATHS_FILE: &str = "downloaded-paths.json";
+const DOWNLOADED_PATHS_CAP: usize = 500;
+
+fn downloaded_paths_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| dir.join(DOWNLOADED_PATHS_FILE))
+}
+
+/// Restore the allow-list of previously downloaded files so "Open file" keeps
+/// working after a restart, including files saved outside the default folder.
+pub fn load_downloaded_paths(app: &AppHandle) -> Vec<String> {
+    let Some(path) = downloaded_paths_file(app) else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<String>>(&text).unwrap_or_default()
+}
+
+/// Persist the allow-list (private downloads are never recorded).
+fn persist_downloaded_paths(app: &AppHandle, paths: &HashSet<String>) {
+    let Some(file) = downloaded_paths_file(app) else {
+        return;
+    };
+    let mut list: Vec<String> = paths.iter().cloned().collect();
+    if list.len() > DOWNLOADED_PATHS_CAP {
+        list.sort();
+        list = list.split_off(list.len() - DOWNLOADED_PATHS_CAP);
+    }
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string(&list) {
+        let _ = std::fs::write(file, json);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -230,7 +310,7 @@ fn name_from_url(parsed: &Url) -> String {
 
 /// Probe a URL without downloading the body: request the first byte and read
 /// back the size, type, suggested name and danger classification.
-pub fn probe_download(raw_url: &str) -> Result<DownloadMeta, String> {
+pub fn probe_download(raw_url: &str, cookie_header: Option<&str>) -> Result<DownloadMeta, String> {
     let parsed = parse_web_url(raw_url)?;
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
@@ -238,12 +318,15 @@ pub fn probe_download(raw_url: &str) -> Result<DownloadMeta, String> {
         .redirects(5)
         .build();
 
-    let response = agent
+    let mut request = agent
         .get(parsed.as_str())
         .set("User-Agent", USER_AGENT)
         .set("Accept-Encoding", "identity")
-        .set("Range", "bytes=0-0")
-        .call()
+        .set("Range", "bytes=0-0");
+    if let Some(cookie_header) = cookie_header {
+        request = request.set("Cookie", cookie_header);
+    }
+    let response = request.call()
         .map_err(|error| match error {
             ureq::Error::Status(code, _) => format!("HTTP {code}"),
             ureq::Error::Transport(transport) => format!("Network error: {transport}"),
@@ -316,6 +399,7 @@ struct DownloadJob {
     mime_type: Option<String>,
     total_bytes: Option<u64>,
     referer: Option<String>,
+    cookies: Option<String>,
 }
 
 fn suggested_target(app: &AppHandle, shared: &SharedBrowserState, file_name: &str) -> PathBuf {
@@ -426,7 +510,11 @@ pub fn handle_webview_download(
         )
     };
 
-    let meta = probe_download(url).ok();
+    let tab_label = tab_id
+        .as_deref()
+        .and_then(|tab| shared.lock().ok()?.tab_labels.get(tab).cloned());
+    let cookie_header = webview_cookie_header(app, &parsed, tab_label.as_deref());
+    let meta = probe_download(url, cookie_header.as_deref()).ok();
     let file_name = meta
         .as_ref()
         .map(|probe| probe.file_name.clone())
@@ -456,6 +544,7 @@ pub fn handle_webview_download(
                 is_private,
                 started_at,
                 referer,
+                cookies: cookie_header.clone(),
             };
             shared
                 .lock()
@@ -500,6 +589,7 @@ pub fn handle_webview_download(
             is_private,
             started_at,
             referer,
+            cookies: cookie_header.clone(),
         };
         shared
             .lock()
@@ -548,6 +638,7 @@ pub fn handle_webview_download(
         mime_type: content_type,
         total_bytes,
         referer,
+        cookies: cookie_header,
     };
     start_download_thread(app.clone(), Arc::clone(shared), job, true)
 }
@@ -625,6 +716,9 @@ fn download_body(
         if !referer.is_empty() {
             request = request.set("Referer", referer);
         }
+    }
+    if let Some(ref cookies) = job.cookies {
+        request = request.set("Cookie", cookies);
     }
 
     let response = request.call().map_err(|error| match error {
@@ -730,6 +824,11 @@ fn run_download(
                     guard
                         .private_downloads
                         .insert(job.target.to_string_lossy().to_string());
+                } else {
+                    // Remember non-private files across restarts so "Open
+                    // file"/"Show in folder" keep working for save-as paths
+                    // outside the default download folder.
+                    persist_downloaded_paths(&app, &guard.downloaded_paths);
                 }
             }
             let final_total = total.or(Some(received)).filter(|value| *value > 0);
@@ -839,10 +938,14 @@ fn event_for_control(control: &DownloadControl, id: &str, status: &str) -> Nativ
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn download_meta(url: String) -> Result<DownloadMeta, String> {
-    tauri::async_runtime::spawn_blocking(move || probe_download(&url))
-        .await
-        .map_err(|error| format!("Download probe failed: {error}"))?
+pub async fn download_meta(app: AppHandle, url: String) -> Result<DownloadMeta, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let parsed = parse_web_url(&url)?;
+        let cookie_header = webview_cookie_header(&app, &parsed, None);
+        probe_download(&url, cookie_header.as_deref())
+    })
+    .await
+    .map_err(|error| format!("Download probe failed: {error}"))?
 }
 
 #[tauri::command]
@@ -887,6 +990,7 @@ pub async fn download_start(
         mime_type,
         total_bytes,
         referer,
+        cookies,
         suggested,
     ) = match pending {
         Some(pending) => (
@@ -898,6 +1002,7 @@ pub async fn download_start(
             pending.mime_type,
             pending.total_bytes,
             pending.referer,
+            pending.cookies,
             Some(pending.suggested_path),
         ),
         None => {
@@ -905,6 +1010,7 @@ pub async fn download_start(
                 .map(|name| sanitize_download_filename(&name))
                 .filter(|name| !name.trim().is_empty())
                 .unwrap_or_else(|| name_from_url(&parsed));
+            let cookie_header = webview_cookie_header(&app, &parsed, None);
             (
                 name,
                 None,
@@ -914,6 +1020,7 @@ pub async fn download_start(
                 None,
                 None,
                 None,
+                cookie_header,
                 None,
             )
         }
@@ -937,6 +1044,7 @@ pub async fn download_start(
                 is_private,
                 started_at,
                 referer: referer.clone(),
+                cookies: cookies.clone(),
             };
             shared
                 .lock()
@@ -985,6 +1093,7 @@ pub async fn download_start(
             is_private,
             started_at,
             referer: referer.clone(),
+            cookies: cookies.clone(),
         };
         shared
             .lock()
@@ -1069,6 +1178,7 @@ pub async fn download_start(
         mime_type,
         total_bytes,
         referer,
+        cookies,
     };
     start_download_thread(app, shared, job, false)
 }

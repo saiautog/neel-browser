@@ -473,6 +473,18 @@ pub async fn open_native_tab(
                                 referer,
                             );
                         });
+                        // Remember the takeover: WebView2 will report the
+                        // cancelled transfer as Finished(success=false) and we
+                        // must not surface that as a "Failed" download item.
+                        if let Ok(mut guard) = state_for_dl.lock() {
+                            let now = now_millis();
+                            guard
+                                .suppressed_webview_downloads
+                                .retain(|_, ts| now.saturating_sub(*ts) < 60_000);
+                            guard
+                                .suppressed_webview_downloads
+                                .insert(url.to_string(), now);
+                        }
                         return false;
                     }
                     if scheme != "blob" && scheme != "data" {
@@ -540,6 +552,18 @@ pub async fn open_native_tab(
                     );
                 }
                 DownloadEvent::Finished { url, path, success } => {
+                    if !success {
+                        // A cancelled WebView2 transfer of a download we took
+                        // over is expected; skip the phantom failure.
+                        let suppressed = state_for_dl
+                            .lock()
+                            .ok()
+                            .and_then(|mut guard| guard.suppressed_webview_downloads.remove(&url.to_string()))
+                            .is_some();
+                        if suppressed {
+                            return true;
+                        }
+                    }
                     let name = sanitize_download_filename(
                         path.as_ref()
                             .and_then(|p| p.file_name())

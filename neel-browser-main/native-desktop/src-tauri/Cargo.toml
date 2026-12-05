@@ -15,7 +15,10 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = ["unstable"] }
+# custom-protocol makes the exe serve the embedded dist assets instead of
+# expecting the dev server (build.devUrl) to be running — plain
+# `cargo build --release` produces a self-contained app this way.
+tauri = { version = "2", features = ["unstable", "custom-protocol"] }
 url = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
@@ -28,3 +31,9 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Full debuginfo blows past MSVC's compiler heap limit (C1056) while building
+# ring's pregenerated C on some toolchains; line tables keep dev builds
+# working (and backtraces readable) without the heap blow-up.
+[profile.dev]
+debug = "line-tables-only"

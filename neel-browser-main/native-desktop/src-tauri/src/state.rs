@@ -193,6 +193,9 @@ pub struct PendingDownload {
     pub is_private: bool,
     pub started_at: u64,
     pub referer: Option<String>,
+    /// Cookie header captured from the requesting webview so "Keep anyway"
+    /// and save-as flows resume with the same session.
+    pub cookies: Option<String>,
 }
 
 #[derive(Default)]
@@ -220,6 +223,10 @@ pub struct BrowserState {
     pub tab_http_allowed_hosts: HashMap<String, HashSet<String>>,
     pub private_downloads: HashSet<String>,
     pub reserved_download_paths: HashSet<String>,
+    /// http/https downloads this app intentionally took over from WebView2
+    /// (url -> millis). Their `Finished { success: false }` event must not
+    /// create a phantom "Failed" item — the Rust manager reports the outcome.
+    pub suppressed_webview_downloads: HashMap<String, u64>,
     /// Canonical paths of files this browser finished downloading. Opening or
     /// revealing is allowed for these even when the user saved outside the
     /// default download folder.

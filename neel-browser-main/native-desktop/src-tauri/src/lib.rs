@@ -17,6 +17,18 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(shared_state)
+        .setup(|app| {
+            // Restore the allow-list of downloaded files from the previous
+            // session so "Open file"/"Show in folder" keep working across
+            // restarts (including files saved outside the default folder).
+            let paths = downloads::load_downloaded_paths(app.handle());
+            if !paths.is_empty() {
+                if let Ok(mut guard) = app.state::<SharedBrowserState>().lock() {
+                    guard.downloaded_paths.extend(paths);
+                }
+            }
+            Ok(())
+        })
         .on_window_event(move |window, event| {
             if window.label() != "main" {
                 return;
@@ -196,6 +208,67 @@ mod tests {
         let mut custom_port = parse_web_url("http://example.com:8080/path").unwrap();
         upgrade_to_https(&mut custom_port).unwrap();
         assert_eq!(custom_port.as_str(), "https://example.com:8080/path");
+    }
+
+    #[test]
+    fn builds_cookie_headers_from_webview_cookies() {
+        use tauri::webview::cookie::Cookie;
+
+        let cookies = vec![Cookie::new("session", "abc"), Cookie::new("theme", "dark")];
+        assert_eq!(
+            super::downloads::cookie_header_from(&cookies).as_deref(),
+            Some("session=abc; theme=dark")
+        );
+        assert!(super::downloads::cookie_header_from(&[]).is_none());
+    }
+
+    #[test]
+    fn probe_forwards_cookies_to_the_wire() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let seen_server = Arc::clone(&seen);
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 1024];
+            loop {
+                let read = stream.read(&mut chunk).unwrap();
+                if read == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..read]);
+                if buf.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&buf).to_string();
+            let cookie = text.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                if name.trim().eq_ignore_ascii_case("cookie") {
+                    Some(value.trim().to_string())
+                } else {
+                    None
+                }
+            });
+            *seen_server.lock().unwrap() = cookie;
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok",
+            );
+        });
+
+        let meta = super::downloads::probe_download(
+            &format!("http://127.0.0.1:{port}/meta"),
+            Some("neel=test"),
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(seen.lock().unwrap().as_deref(), Some("neel=test"));
+        assert_eq!(meta.content_type, "text/plain");
     }
 
     #[test]

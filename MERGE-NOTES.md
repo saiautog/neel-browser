@@ -119,6 +119,54 @@ Verification:
   `.exe` URL was blocked and wrote no file, with the app staying alive
   (`native-desktop/scripts/test-native-danger.ps1`).
 
+## Follow-up: no-caveats pass (2026-12-05)
+
+Closed every caveat left from the download work — and one serious build bug the
+verification uncovered:
+
+- **Release exe was not self-contained (critical fix).** A plain
+  `cargo build --release` produced an app whose UI loaded from
+  `build.devUrl` (`http://localhost:3000`) instead of the embedded dist,
+  because the `custom-protocol` feature was not enabled. Everything looked fine
+  while the dev server ran; after it stopped, the native app launched into a
+  WebView2 error page with no UI. Fixed by adding `custom-protocol` to the
+  tauri features in `native-desktop/src-tauri/Cargo.toml`; the exe now embeds
+  and serves `dist` with no dev server required.
+- **Cookie forwarding (native downloads).** The Rust manager reads the WebView2
+  cookie jar (`Webview::cookies_for_url`) for the requesting tab and sends it
+  as the `Cookie` header on both the probe and the transfer, so downloads from
+  logged-in sessions work in desktop mode. Verified three ways: unit tests
+  (header building + a loopback HTTP server proving the cookie reaches the
+  wire) and end-to-end (page sets a cookie, attachment download echoes it back:
+  `neelcookie=e2e_ok` round-trips via `cdp-cookie-test.mjs` +
+  `test-loopback-server.js`).
+- **"Open file"/"Show in folder" across restarts.** The downloaded-path
+  allow-list was previously session-only, so files saved outside the default
+  folder (via "ask where to save") could not be opened after an app restart.
+  It is now persisted to `downloaded-paths.json` in the app data dir (500-entry
+  cap) and restored at startup. Private downloads are never recorded.
+- **Phantom "Failed" item.** Cancelling WebView2's own transfer (we take over
+  http/https downloads) made WebView2 report `Finished { success: false }`,
+  which surfaced as a bogus "Failed" entry next to every download. The takeover
+  is now recorded in `suppressed_webview_downloads` (60 s TTL) and the matching
+  failure event is skipped.
+- **Debug builds fixed.** `cargo build` (dev profile) previously died in
+  `ring` with MSVC C1056 (compiler out of heap space). `[profile.dev]
+  debug = "line-tables-only"` keeps line-table backtraces without the heap
+  blow-up; `cargo build` now completes.
+- **Native pause/resume/cancel clicked through for real.** Driven over the
+  WebView2 DevTools protocol (`cdp-controls-test.mjs`, launched with
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, UI
+  throttled download from `test-loopback-server.js`): Pause shows Resume and
+  the file stops growing on disk (3,809,280 -> 3,809,280 bytes over 4 s),
+  Resume grows it again (-> 14.6 MB), Cancel marks the item "Cancelled" and
+  removes the partial file. The downloads popover showed exactly one item (no
+  phantom). UIA-based driving proved unreliable on this machine (suspended
+  accessibility trees for occluded windows, clipboard/SendKeys races), so the
+  CDP path is the maintained harness.
+
+`cargo test --release --lib` is now 18/18 (was 16).
+
 ## Notes
 
 - Native downloads use a Rust HTTP client (ureq) so they can report progress and
