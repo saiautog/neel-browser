@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Download,
   ExternalLink,
+  File,
   FolderOpen,
   Pause,
   Play,
@@ -229,7 +230,7 @@ export function DownloadItemControls({
           }}
         >
           {item.path && nativeMode ? (
-            <FolderOpen className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+            <File className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
           ) : (
             <ExternalLink className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
           )}

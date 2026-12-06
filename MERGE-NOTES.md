@@ -176,6 +176,18 @@ Packaging (`native-desktop/scripts/build-windows.ps1`):
   the 10/10 smoke test: `NeelBrowser-Portable.exe` and
   `src-tauri/target/release/bundle/nsis/Neel Browser_1.0.0_x64-setup.exe`.
 
+## Toolbar/menu pages open in their own tab (2026-12-06)
+
+User feedback: the Bookmarks/Downloads toolbar buttons and every Browser-menu
+item (Bookmarks, History, Downloads, Settings) replaced the current tab. Now
+`handleOpenInternalRoute` (App.tsx) opens internal pages in a new tab; an
+untouched New Tab is still navigated in place instead of being duplicated.
+The downloads popover's "View all downloads" uses the same path. Also gave
+"Open file" its own icon (File) — it previously matched "Show in folder"
+(FolderOpen). Verified live over CDP (`cdp-toolbar-test.mjs`): bookmarks,
+history, downloads and settings each add a tab while the original page
+stays; the two download action icons differ.
+
 ## Notes
 
 - Native downloads use a Rust HTTP client (ureq) so they can report progress and

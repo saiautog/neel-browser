@@ -596,6 +596,20 @@ export default function App() {
     [navigateTabToUrl],
   );
 
+  /** Toolbar/menu internal pages (bookmarks, history, downloads, settings)
+   * open in their own tab so the page the user is on is preserved — except an
+   * untouched New Tab, which is simply navigated instead of duplicated. */
+  const handleOpenInternalRoute = useCallback(
+    (route: string) => {
+      if (activeTab.url === INTERNAL_ROUTES.NEWTAB) {
+        void navigateTabToUrl(activeTab.id, route, { pushHistory: true });
+        return;
+      }
+      handleNewTab(false, route);
+    },
+    [activeTab, handleNewTab, navigateTabToUrl],
+  );
+
   useNativeSync({
     nativeMode,
     downloadsSupported: capabilities.downloads,
@@ -1289,9 +1303,7 @@ export default function App() {
           onToggleBookmark={handleToggleBookmark}
           onToggleSplitView={handleToggleSplitView}
           onToggleMuteTab={() => handleToggleMuteTab(activeTab.id)}
-          onOpenInternalRoute={(route) =>
-            void navigateTabToUrl(activeTab.id, route, { pushHistory: true })
-          }
+          onOpenInternalRoute={handleOpenInternalRoute}
           onNewTab={(isPrivate) => handleNewTab(isPrivate)}
           onToggleLowBandwidth={handleToggleLowBandwidth}
           onBurnSession={handleRequestBurnSession}
@@ -1326,7 +1338,7 @@ export default function App() {
             onChooseDownloadPath={handleChooseDownloadPath}
             onOpenDownloadsPage={() => {
               setActivePopover('none');
-              void navigateTabToUrl(activeTab.id, INTERNAL_ROUTES.DOWNLOADS, { pushHistory: true });
+              handleOpenInternalRoute(INTERNAL_ROUTES.DOWNLOADS);
             }}
             onClose={() => setActivePopover('none')}
           />
