@@ -172,7 +172,9 @@ Packaging (`native-desktop/scripts/build-windows.ps1`):
   (the smoke-test default target); `-Bundle` produces the NSIS installer.
 - The Tauri CLI is not a repo dependency (npm ERESOLVE with the existing tree),
   so invoke it via `npx -y @tauri-apps/cli@2 build [--no-bundle|--bundles nsis]`
-  from `native-desktop/`. Both artifacts were built and the portable exe passed
+  from `native-desktop/`. (Superseded 2026-12-08 — see "Dependency cleanup"
+  below: the CLI is materialized by `npm ci` in `native-desktop/` and invoked
+  as `npx --no-install tauri`.) Both artifacts were built and the portable exe passed
   the 10/10 smoke test: `NeelBrowser-Portable.exe` and
   `src-tauri/target/release/bundle/nsis/Neel Browser_1.0.0_x64-setup.exe`.
 
@@ -238,6 +240,22 @@ Verification: `tsc --noEmit`, `eslint`, `prettier --check` clean; `npm test`
 28/28, `npm run test:ui` 10/10, `vite build` pass; `cargo check` (dev profile)
 pass; CDP end-to-end feature suite 6/6 pass (navigate, autocomplete, find in
 page, duplicate tab, sleep other tabs, copy clean link).
+
+## Dependency cleanup (2026-12-08)
+
+- **Root `esbuild` devDependency removed.** It was unused (no source file
+  imports esbuild; `tsx` and `vite` bring their own) and pinned 0.25.x at the
+  tree root, which could never satisfy Vite 8's `peerOptional esbuild@^0.27 ||
+  ^0.28`. That single pin was the entire reason `npm ci` required
+  `--legacy-peer-deps` (the lockfile was permanently "invalid" without it) and
+  why installing anything new at the root died with ERESOLVE.
+- `npm ci` now works with no flags (345 packages, 0 vulnerabilities); esbuild
+  0.28.2 dedupes cleanly for both `vite` and `tsx`. READMEs updated to drop the
+  flag.
+- **The Tauri CLI is a real dependency again.** `npm ci` in `native-desktop/`
+  materializes `@tauri-apps/cli` 2.12.6 from its own lockfile, and
+  `build-windows.ps1`'s `npx --no-install tauri build` resolves it locally —
+  no more `npx -y` fallback needed.
 
 ## Notes
 

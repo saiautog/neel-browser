@@ -61,7 +61,7 @@ modes block the same hosts and strip the same tracking parameters.
 Prerequisites: Node.js 20.19+ or 22.12+ (required by Vite 8).
 
 ```powershell
-npm ci --legacy-peer-deps
+npm ci
 npm run dev        # tsx server.ts, with Vite middleware on http://127.0.0.1:3000
 ```
 

@@ -81,10 +81,10 @@ Platform targets for future releases:
    ```
 4. Build the web UI and native installer for your current OS. Use the lockfiles for reproducible builds:
    ```bash
-   npm ci --legacy-peer-deps
+   npm ci
    npm run build
    node native-desktop/scripts/generate-icons.mjs
-   cd native-desktop && npm ci --legacy-peer-deps && npm run build
+   cd native-desktop && npm ci && npm run build
    ```
 
 On Windows, `npm run build` and `npm run build:portable` remap local source paths to portable `/workspace` and `/cargo/registry` prefixes, so release binaries do not embed developer machine paths.
