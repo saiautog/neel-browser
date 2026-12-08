@@ -30,6 +30,49 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   blockDangerousDownloads: true,
   askWhereToSave: false,
   autoOpenDownloads: false,
+  tabDiscard: {
+    enabled: false,
+    idleMinutes: 30,
+    discardOnBattery: true,
+  },
+  privacy: {
+    stripTrackingParams: true,
+    cookieAutoDelete: false,
+    globalPrivacyControl: false,
+    referrerPolicy: 'strict-origin-when-cross-origin',
+    blockCanvasFingerprint: false,
+    blockWebRTCLocalIP: false,
+    dohEnabled: false,
+    dohProvider: 'https://dns.google/dns-query',
+  },
+  readerTheme: {
+    font: 'sans-serif',
+    fontSize: 18,
+    lineSpacing: 1.6,
+    columnWidth: 650,
+    bgColor: '#ffffff',
+    textColor: '#1a1a1a',
+  },
+  passwordGenerator: {
+    length: 16,
+    includeUppercase: true,
+    includeLowercase: true,
+    includeNumbers: true,
+    includeSymbols: true,
+    excludeAmbiguous: true,
+  },
+  mouseGesture: {
+    enabled: false,
+    gestures: {},
+  },
+  performance: {
+    batterySaver: false,
+    memoryLimitMb: 0,
+    preloadPages: false,
+    dnsPrefetch: false,
+    hardwareAcceleration: true,
+    tabPriority: {},
+  },
 };
 
 export const MIN_TAB_WIDTH_RANGE = { min: 100, max: 240, step: 10 } as const;

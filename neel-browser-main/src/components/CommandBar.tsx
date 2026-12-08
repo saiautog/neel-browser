@@ -98,6 +98,8 @@ interface CommandBarProps {
   onTogglePictureInPicture: () => void;
   onToggleSidebar: () => void;
   onSavePassword: () => void;
+  onGeneratePassword: () => void;
+  onToggleForceDarkMode: () => void;
 }
 
 const SUGGESTION_LIMIT = 6;
@@ -224,6 +226,8 @@ export function CommandBar({
   onTogglePictureInPicture,
   onToggleSidebar,
   onSavePassword,
+  onGeneratePassword,
+  onToggleForceDarkMode,
 }: CommandBarProps) {
   const [addressDraft, setAddressDraft] = useState('');
   const [focused, setFocused] = useState(false);
@@ -881,6 +885,36 @@ export function CommandBar({
               >
                 <Key className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
                 <span>Save password</span>
+              </button>
+            )}
+            {isWeb && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onGeneratePassword();
+                  onSetActivePopover('none');
+                }}
+                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <Key className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                <span>Generate password</span>
+              </button>
+            )}
+            {isWeb && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onToggleForceDarkMode();
+                  onSetActivePopover('none');
+                }}
+                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <Moon className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                <span>Force dark mode</span>
               </button>
             )}
 

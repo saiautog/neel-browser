@@ -10,6 +10,9 @@ import { TabStrip } from './components/TabStrip';
 import { TabSwitcher } from './components/TabSwitcher';
 import { SidebarPanel } from './components/SidebarPanel';
 import { SearchSelectionMenu } from './components/SearchSelectionMenu';
+import { QuickCommands } from './components/QuickCommands';
+import { CollectionsPage } from './components/CollectionsPage';
+import { NotesPage } from './components/NotesPage';
 import { ReadingListPage } from './components/ReadingListPage';
 import { TabViewport } from './components/TabViewport';
 import { Search } from 'lucide-react';
@@ -29,6 +32,8 @@ import type {
   BrowserTab,
   BrowserWorkspace,
   HttpsWarningState,
+  TabPriority,
+  ThemePreference,
 } from './types/browser';
 import {
   createBrowserTab,
@@ -111,6 +116,19 @@ export default function App() {
     removeSpeedDialItem,
     addPassword,
     removePassword,
+    browserSessions,
+    saveBrowserSession,
+    readingProgress,
+    collectionItems,
+    setCollectionItems,
+    addCollectionItem,
+    updateCollectionItem,
+    removeCollectionItem,
+    noteItems,
+    setNoteItems,
+    addNoteItem,
+    updateNoteItem,
+    removeNoteItem,
     recordHistory,
     resetStorageOnBurn,
   } = useBrowserStorage();
@@ -124,6 +142,9 @@ export default function App() {
   const [tabSwitcherOpen, setTabSwitcherOpen] = useState(false);
   const [readingListOpen, setReadingListOpen] = useState(false);
   const [sidebarPanelOpen, setSidebarPanelOpen] = useState(false);
+  const [quickCommandsOpen, setQuickCommandsOpen] = useState(false);
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [selectedText, setSelectedText] = useState({ text: '', x: 0, y: 0 });
   const { statusNotice, flashNotice } = useStatusNotice();
 
@@ -151,6 +172,60 @@ export default function App() {
   const activeWorkspaceRef = useRef<BrowserWorkspace>(workspaces[0]);
   const activeTabRef = useRef<BrowserTab>(tabs[0]);
 
+  // --- Session restore ---
+  useEffect(() => {
+    const latest = browserSessions[0];
+    if (
+      latest &&
+      latest.tabs.length > 0 &&
+      tabs.length === 1 &&
+      tabs[0].url === INTERNAL_ROUTES.NEWTAB
+    ) {
+      setTabs(latest.tabs);
+      setActiveTabId(latest.tabs[0].id);
+      activeTabRef.current = latest.tabs[0];
+      flashNotice('Session restored');
+    }
+  }, []); // run once on mount
+
+  // --- Tab discard / auto-unload ---
+  useEffect(() => {
+    if (!settings.tabDiscard.enabled) return;
+    const thresholdMs = settings.tabDiscard.idleMinutes * 60 * 1000;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const activeId = activeTabIdRef.current;
+      setTabs((prev) =>
+        prev.map((tab) => {
+          if (
+            tab.id === activeId ||
+            tab.isSleeping ||
+            tab.isPinned ||
+            isInternalUrl(tab.url) ||
+            tab.status === 'discarded' ||
+            settings.performance.tabPriority?.[tab.id] === 'high' ||
+            settings.performance.tabPriority?.[tab.id] === 'pinned-always'
+          ) {
+            return tab;
+          }
+          if (now - tab.lastActiveAt >= thresholdMs) {
+            return {
+              ...tab,
+              isSleeping: true,
+              status: 'discarded',
+              browseData: null,
+              readerMode: false,
+              errorMessage: null,
+            };
+          }
+          return tab;
+        }),
+      );
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [settings.tabDiscard, settings.performance.tabPriority]);
+
+  // --- Reading progress ---
   const nativeNavGenerationRef = useRef<Record<string, number>>({});
   const pendingHttpsUpgradeRef = useRef<Record<string, HttpsWarningState | undefined>>({});
 
@@ -639,8 +714,16 @@ export default function App() {
           isPrivate: effectivePrivate,
         });
       }
+      void saveBrowserSession([...tabsRef.current, fresh]);
     },
-    [capabilities.incognito, flashNotice, nativeMode, navigateTabToUrl, setSplitByWorkspace],
+    [
+      capabilities.incognito,
+      flashNotice,
+      nativeMode,
+      navigateTabToUrl,
+      saveBrowserSession,
+      tabsRef,
+    ],
   );
 
   const handleNavigateBlockedHttp = useCallback(
@@ -731,8 +814,10 @@ export default function App() {
         }
         return prev.filter((t) => t.id !== tabId);
       });
+
+      void saveBrowserSession(tabsRef.current.filter((t) => t.id !== tabId));
     },
-    [abortTabFetch, clearTabZoom, nativeMode, setSplitByWorkspace],
+    [abortTabFetch, clearTabZoom, nativeMode, saveBrowserSession],
   );
 
   // Closed tabs remembered for this session only (Ctrl+Shift+T to reopen).
@@ -820,6 +905,14 @@ export default function App() {
     [flashNotice, updateTab],
   );
 
+  const handleSetTabPriority = useCallback(
+    (tabId: string, priority: TabPriority) => {
+      updateTab(tabId, (t) => ({ ...t, priority }));
+      flashNotice(`Tab priority set to ${priority}`);
+    },
+    [flashNotice, updateTab],
+  );
+
   const handleCopyCleanLink = useCallback(
     (tabId?: string) => {
       const target = tabsRef.current.find((t) => t.id === (tabId ?? activeTabIdRef.current));
@@ -853,6 +946,34 @@ export default function App() {
     });
     flashNotice('Password saved');
   }, [addPassword, flashNotice]);
+
+  const handleGeneratePassword = useCallback(() => {
+    const cfg = settings.passwordGenerator;
+    const lower = 'abcdefghijklmnopqrstuvwxyz';
+    const upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const digits = '0123456789';
+    const symbols = '!@#$%^&*()-_=+[]{}|;:,.<>?';
+    let pool = '';
+    if (cfg.includeLowercase) pool += lower;
+    if (cfg.includeUppercase) pool += upper;
+    if (cfg.includeNumbers) pool += digits;
+    if (cfg.includeSymbols) pool += symbols;
+    if (!pool) pool = lower + upper + digits;
+    let pwd = '';
+    for (let i = 0; i < cfg.length; i++) {
+      pwd += pool[Math.floor(Math.random() * pool.length)];
+    }
+    void navigator.clipboard?.writeText(pwd);
+    flashNotice('Password generated and copied');
+  }, [settings.passwordGenerator, flashNotice]);
+
+  const handleToggleForceDarkMode = useCallback(() => {
+    setSettings((prev) => {
+      const nextTheme = prev.theme === 'dark' ? 'light' : 'dark';
+      return { ...prev, theme: nextTheme as ThemePreference };
+    });
+    flashNotice('Force dark mode toggled');
+  }, [setSettings, flashNotice]);
 
   const handleSavePageAsHtml = useCallback(() => {
     const target = activeTabRef.current;
@@ -1293,6 +1414,9 @@ export default function App() {
       } else if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'a') {
         event.preventDefault();
         handleToggleTabSwitcher();
+      } else if (event.ctrlKey && event.key.toLowerCase() === 'e') {
+        event.preventDefault();
+        setQuickCommandsOpen((prev) => !prev);
       } else if (
         event.ctrlKey &&
         !event.shiftKey &&
@@ -1306,6 +1430,38 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleReopenClosedTab, openFind, handleToggleTabSwitcher]);
+
+  // Save session on unload
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      void saveBrowserSession(tabsRef.current);
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [saveBrowserSession]);
+
+  // Media session integration
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const mediaSession = navigator.mediaSession;
+    mediaSession.setActionHandler('play', () => {
+      const video = document.querySelector('video');
+      video?.play();
+    });
+    mediaSession.setActionHandler('pause', () => {
+      const video = document.querySelector('video');
+      video?.pause();
+    });
+    mediaSession.setActionHandler('previoustrack', () => {
+      void navigateTabToUrl(activeTab.id, activeTab.url, { pushHistory: false });
+    });
+    mediaSession.setActionHandler('nexttrack', () => {
+      const tabs = tabsRef.current;
+      const idx = tabs.findIndex((t) => t.id === activeTabIdRef.current);
+      const next = tabs[idx + 1] || tabs[0];
+      if (next) void navigateTabToUrl(next.id, next.url, { pushHistory: false });
+    });
+  }, [navigateTabToUrl]);
 
   const currentHost = getHostnameLabel(activeTab.url);
   const isSiteShieldDisabled = Boolean(
@@ -1403,6 +1559,7 @@ export default function App() {
         onRemoveTabFromGroup={handleRemoveTabFromGroup}
         containers={containers}
         onSetTabContainer={handleSetTabContainer}
+        onSetTabPriority={handleSetTabPriority}
       />
 
       {activePopover === 'workspace' && (
@@ -1707,6 +1864,8 @@ export default function App() {
           onTogglePictureInPicture={handleTogglePictureInPicture}
           onToggleSidebar={() => setSidebarPanelOpen(!sidebarPanelOpen)}
           onSavePassword={handleSavePassword}
+          onGeneratePassword={handleGeneratePassword}
+          onToggleForceDarkMode={handleToggleForceDarkMode}
         />
 
         {activePopover === 'shield' && (
@@ -1776,6 +1935,101 @@ export default function App() {
             void handleOpenDownload(item);
           }}
           onDeleteHistory={(id) => setHistory((prev) => prev.filter((h) => h.id !== id))}
+        />
+      )}
+
+      {quickCommandsOpen && (
+        <QuickCommands
+          open={true}
+          onClose={() => setQuickCommandsOpen(false)}
+          commands={[
+            { name: 'New Tab', desc: 'Open a new tab', action: () => handleNewTab(false) },
+            {
+              name: 'New Private Tab',
+              desc: 'Open a new private tab',
+              action: () => handleNewTab(true),
+            },
+            {
+              name: 'Duplicate Tab',
+              desc: 'Duplicate the current tab',
+              action: () => handleDuplicateTab(activeTab.id),
+            },
+            {
+              name: 'Reopen Closed Tab',
+              desc: 'Restore the last closed tab',
+              action: handleReopenClosedTab,
+            },
+            {
+              name: 'Close Tab',
+              desc: 'Close the current tab',
+              action: () => handleCloseTab(activeTab.id),
+            },
+            {
+              name: 'Mute Tab',
+              desc: 'Mute or unmute current tab',
+              action: () => handleToggleMuteTab(activeTab.id),
+            },
+            {
+              name: 'Reader View',
+              desc: 'Toggle reader view',
+              action: () => updateTab(activeTab.id, (t) => ({ ...t, readerMode: !t.readerMode })),
+            },
+            { name: 'Split View', desc: 'Toggle split view', action: handleToggleSplitView },
+            {
+              name: 'Bookmarks',
+              desc: 'Open bookmarks page',
+              action: () => handleOpenInternalRoute(INTERNAL_ROUTES.BOOKMARKS),
+            },
+            {
+              name: 'History',
+              desc: 'Open history page',
+              action: () => handleOpenInternalRoute(INTERNAL_ROUTES.HISTORY),
+            },
+            {
+              name: 'Downloads',
+              desc: 'Open downloads page',
+              action: () => handleOpenInternalRoute(INTERNAL_ROUTES.DOWNLOADS),
+            },
+            {
+              name: 'Settings',
+              desc: 'Open settings page',
+              action: () => handleOpenInternalRoute(INTERNAL_ROUTES.SETTINGS),
+            },
+            {
+              name: 'Burn Session',
+              desc: 'Clear all browsing data',
+              action: handleRequestBurnSession,
+            },
+          ]}
+        />
+      )}
+
+      {collectionsOpen && (
+        <CollectionsPage
+          items={collectionItems}
+          onAddItem={({ name, urls }) => addCollectionItem({ name, urls: urls || [] })}
+          onRemoveItem={removeCollectionItem}
+          onOpenItem={(url, newTab) => {
+            setCollectionsOpen(false);
+            if (newTab) handleNewTab(false, url);
+            else void navigateTabToUrl(activeTab.id, url, { pushHistory: true });
+          }}
+          onRemoveUrl={(collectionId, url) => {
+            updateCollectionItem(collectionId, {
+              urls:
+                collectionItems.find((c) => c.id === collectionId)?.urls.filter((u) => u !== url) ||
+                [],
+            });
+          }}
+        />
+      )}
+
+      {notesOpen && (
+        <NotesPage
+          items={noteItems}
+          onAddItem={({ title, content }) => addNoteItem({ title, content })}
+          onRemoveItem={removeNoteItem}
+          onUpdateItem={(id, patch) => updateNoteItem(id, patch)}
         />
       )}
 

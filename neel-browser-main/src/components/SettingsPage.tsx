@@ -1008,6 +1008,387 @@ export function SettingsPage({
                 )}
               </div>
             </section>
+
+            {/* Section: Reader View */}
+            <section
+              ref={desktopRef}
+              onMouseEnter={() => setActiveSection('desktop')}
+              className="space-y-3.5 scroll-mt-8"
+            >
+              <div>
+                <h2
+                  className="font-display font-semibold text-base tracking-tight"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Reader View
+                </h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Customize the appearance of reader view articles.
+                </p>
+              </div>
+              <div
+                className="rounded-xl border divide-y"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="p-4 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <select
+                      value={settings.readerTheme.font}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          readerTheme: { ...settings.readerTheme, font: e.target.value as any },
+                        })
+                      }
+                      className="px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <option value="serif">Serif</option>
+                      <option value="sans-serif">Sans-serif</option>
+                      <option value="monospace">Monospace</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={12}
+                      max={24}
+                      step={1}
+                      value={settings.readerTheme.fontSize}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          readerTheme: {
+                            ...settings.readerTheme,
+                            fontSize: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                      placeholder="Font size"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="number"
+                      min={1}
+                      max={2}
+                      step={0.1}
+                      value={settings.readerTheme.lineSpacing}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          readerTheme: {
+                            ...settings.readerTheme,
+                            lineSpacing: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                      placeholder="Line spacing"
+                    />
+                    <input
+                      type="number"
+                      min={400}
+                      max={900}
+                      step={50}
+                      value={settings.readerTheme.columnWidth}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          readerTheme: {
+                            ...settings.readerTheme,
+                            columnWidth: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                      placeholder="Column width"
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Section: Privacy Hardening */}
+            <section
+              ref={desktopRef}
+              onMouseEnter={() => setActiveSection('desktop')}
+              className="space-y-3.5 scroll-mt-8"
+            >
+              <div>
+                <h2
+                  className="font-display font-semibold text-base tracking-tight"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Privacy Hardening
+                </h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Advanced privacy protections beyond the Shield.
+                </p>
+              </div>
+              <div
+                className="rounded-xl border divide-y"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="p-4 space-y-3">
+                  {[
+                    {
+                      key: 'cookieAutoDelete',
+                      title: 'Auto-delete cookies',
+                      desc: 'Delete site cookies when the tab is closed.',
+                    },
+                    {
+                      key: 'globalPrivacyControl',
+                      title: 'Global Privacy Control (GPC)',
+                      desc: 'Send Sec-GPC: 1 header to signal "Do Not Sell My Data".',
+                    },
+                    {
+                      key: 'blockCanvasFingerprint',
+                      title: 'Block canvas fingerprinting',
+                      desc: 'Return blank canvas data to tracking scripts.',
+                    },
+                    {
+                      key: 'blockWebRTCLocalIP',
+                      title: 'Block WebRTC local IP',
+                      desc: 'Prevent local IP address exposure via WebRTC.',
+                    },
+                    {
+                      key: 'dohEnabled',
+                      title: 'DNS over HTTPS (DoH)',
+                      desc: 'Encrypt DNS queries via HTTPS.',
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between p-2 rounded-md hover:bg-[var(--bg-surface-hover)]"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <span
+                          className="text-sm font-medium truncate block"
+                          style={{ color: 'var(--text-primary)' }}
+                          title={item.desc}
+                        >
+                          {item.title}
+                        </span>
+                        <span
+                          className="text-[10px] truncate block font-mono-tabular"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {item.desc}
+                        </span>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={
+                            settings.privacy[item.key as keyof typeof settings.privacy] as boolean
+                          }
+                          onChange={(e) =>
+                            onUpdateSettings({
+                              privacy: { ...settings.privacy, [item.key]: e.target.checked },
+                            })
+                          }
+                          className="sr-only peer"
+                        />
+                        <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:peer-checked:bg-accent peer-transition after:transition"></div>
+                      </label>
+                    </div>
+                  ))}
+                  <div className="mt-3">
+                    <label className="text-[10px] text-[var(--text-muted)] block mb-1">
+                      DoH Provider URL
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.privacy.dohProvider}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          privacy: { ...settings.privacy, dohProvider: e.target.value },
+                        })
+                      }
+                      className="w-full px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                  <div className="mt-3">
+                    <label className="text-[10px] text-[var(--text-muted)] block mb-1">
+                      Referrer Policy
+                    </label>
+                    <select
+                      value={settings.privacy.referrerPolicy}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          privacy: { ...settings.privacy, referrerPolicy: e.target.value as any },
+                        })
+                      }
+                      className="w-full px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <option value="no-referrer">No Referrer</option>
+                      <option value="strict-origin-when-cross-origin">
+                        Strict-Origin-When-Cross-Origin
+                      </option>
+                      <option value="unsafe-url">Unsafe URL</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Section: Performance */}
+            <section
+              ref={desktopRef}
+              onMouseEnter={() => setActiveSection('desktop')}
+              className="space-y-3.5 scroll-mt-8"
+            >
+              <div>
+                <h2
+                  className="font-display font-semibold text-base tracking-tight"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Performance
+                </h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Resource usage and power management.
+                </p>
+              </div>
+              <div
+                className="rounded-xl border divide-y"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="p-4 space-y-3">
+                  {[
+                    {
+                      key: 'batterySaver',
+                      title: 'Battery Saver',
+                      desc: 'Reduce background activity when on battery power.',
+                    },
+                    {
+                      key: 'preloadPages',
+                      title: 'Preload pages',
+                      desc: 'Preload pages you are likely to click next.',
+                    },
+                    {
+                      key: 'dnsPrefetch',
+                      title: 'DNS prefetching',
+                      desc: 'Pre-resolve domain names before you click links.',
+                    },
+                    {
+                      key: 'hardwareAcceleration',
+                      title: 'Hardware acceleration',
+                      desc: 'Use GPU for rendering (disable only for debugging).',
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between p-2 rounded-md hover:bg-[var(--bg-surface-hover)]"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <span
+                          className="text-sm font-medium truncate block"
+                          style={{ color: 'var(--text-primary)' }}
+                          title={item.desc}
+                        >
+                          {item.title}
+                        </span>
+                        <span
+                          className="text-[10px] truncate block font-mono-tabular"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {item.desc}
+                        </span>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={
+                            settings.performance[
+                              item.key as keyof typeof settings.performance
+                            ] as boolean
+                          }
+                          onChange={(e) =>
+                            onUpdateSettings({
+                              performance: {
+                                ...settings.performance,
+                                [item.key]: e.target.checked,
+                              },
+                            })
+                          }
+                          className="sr-only peer"
+                        />
+                        <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:peer-checked:bg-accent peer-transition after:transition"></div>
+                      </label>
+                    </div>
+                  ))}
+                  <div className="mt-3">
+                    <label className="text-[10px] text-[var(--text-muted)] block mb-1">
+                      Memory Limit (MB)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={256}
+                      value={settings.performance.memoryLimitMb}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          performance: {
+                            ...settings.performance,
+                            memoryLimitMb: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="w-full px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                      placeholder="0 = unlimited"
+                    />
+                  </div>
+                  <div className="mt-3">
+                    <label className="text-[10px] text-[var(--text-muted)] block mb-1">
+                      Mouse Gestures
+                    </label>
+                    <select
+                      value={settings.mouseGesture.enabled ? 'on' : 'off'}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          mouseGesture: {
+                            ...settings.mouseGesture,
+                            enabled: e.target.value === 'on',
+                          },
+                        })
+                      }
+                      className="w-full px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <option value="off">Off</option>
+                      <option value="on">On</option>
+                    </select>
+                  </div>
+                  <div className="mt-3">
+                    <label className="text-[10px] text-[var(--text-muted)] block mb-1">
+                      User-Agent
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.performance.hardwareAcceleration ? 'default' : 'custom'}
+                      readOnly
+                      className="w-full px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                      placeholder="Custom User-Agent string"
+                    />
+                    <p className="text-[10px] text-[var(--text-muted)] mt-1">
+                      User-Agent switching available via DevTools.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
           </div>
         </div>
       </div>

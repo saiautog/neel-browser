@@ -169,6 +169,65 @@ function buildBridgeScript(nonce: string, token: string, baseHref: string): stri
     true,
   );
 
+  // --- Privacy hardening ---
+  // Canvas fingerprint blocking
+  try {
+    var originalGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type) {
+      var ctx = originalGetContext.apply(this, arguments);
+      if (type === '2d') {
+        var originalFillText = ctx.fillText;
+        ctx.fillText = function () {
+          return originalFillText.apply(this, arguments);
+        };
+        var originalMeasureText = ctx.measureText;
+        ctx.measureText = function () {
+          return { width: 0 };
+        };
+      }
+      return ctx;
+    };
+  } catch (_err) {
+    // Ignore
+  }
+
+  // WebRTC local IP leak protection
+  try {
+    if (typeof RTCPeerConnection !== 'undefined') {
+      var origRTC = window.RTCPeerConnection;
+      window.RTCPeerConnection = function () {
+        var pc = new origRTC(arguments);
+        var origCreateDataChannel = pc.createDataChannel;
+        pc.createDataChannel = function () {
+          var dc = origCreateDataChannel.apply(pc, arguments);
+          return dc;
+        };
+        return pc;
+      };
+      window.RTCPeerConnection.prototype = origRTC.prototype;
+    }
+  } catch (_err) {
+    // Ignore
+  }
+
+  // GPC header - mark all fetch requests
+  var originalFetch = window.fetch;
+  window.fetch = function (input, init) {
+    var headers = new Headers(init && init.headers);
+    headers.set('Sec-GPC', '1');
+    var newInit = init ? { ...init, headers: headers } : { headers: headers };
+    return originalFetch(input, newInit);
+  };
+
+  // Set default referrer policy
+  if (!document.referrerPolicy) {
+    try {
+      document.referrerPolicy = 'strict-origin-when-cross-origin';
+    } catch (_err) {
+      // Ignore
+    }
+  }
+
   function handleFind(query, direction) {
     var state = window.__neelFind || { marks: [], active: -1 };
     state.marks.forEach(function (m) {

@@ -148,7 +148,7 @@ export interface HistoryEntry {
   title: string;
 }
 
-export type TabStatus = 'idle' | 'loading' | 'ready' | 'error' | 'https-warning';
+export type TabStatus = 'idle' | 'loading' | 'ready' | 'error' | 'https-warning' | 'discarded';
 
 export interface BrowserTab {
   id: string;
@@ -169,6 +169,7 @@ export interface BrowserTab {
   lastActiveAt: number;
   estimatedRamMb: number;
   textFragment?: string;
+  priority?: TabPriority;
   /** Container tab isolation ID (session/cookie isolation per container). */
   containerId?: string;
   /** Tab group membership ID. */
@@ -239,6 +240,12 @@ export interface BrowserSettings {
   blockDangerousDownloads: boolean;
   askWhereToSave: boolean; // native app: ask for a folder on every download
   autoOpenDownloads: boolean; // open the file when a download completes
+  tabDiscard: TabDiscardConfig;
+  privacy: PrivacySettings;
+  readerTheme: ReaderViewTheme;
+  passwordGenerator: PasswordGeneratorConfig;
+  mouseGesture: MouseGestureConfig;
+  performance: PerformanceSettings;
 }
 
 /** Container tab isolation (Firefox-style containers). */
@@ -274,4 +281,95 @@ export interface SpeedDialItem {
   url: string;
   icon: string; // emoji or data URL
   order: number;
+}
+
+/** Tab discard / auto-unload configuration. */
+export interface TabDiscardConfig {
+  enabled: boolean; // Auto-unload inactive tabs from RAM
+  idleMinutes: number; // Minutes of inactivity before discard
+  discardOnBattery: boolean; // Aggressive discard when on battery
+}
+
+/** Session restore data. */
+export interface BrowserSession {
+  id: string;
+  tabs: BrowserTab[];
+  savedAt: number;
+}
+
+/** Tab priority — which tabs should never be auto-discarded/slept. */
+export type TabPriority = 'normal' | 'high' | 'pinned-always';
+
+/** Privacy hardening settings. */
+export interface PrivacySettings {
+  stripTrackingParams: boolean;
+  cookieAutoDelete: boolean; // Delete cookies when tab/site closes
+  globalPrivacyControl: boolean; // Send Sec-GPC: 1 header
+  referrerPolicy: 'no-referrer' | 'strict-origin-when-cross-origin' | 'unsafe-url';
+  blockCanvasFingerprint: boolean; // Return blank canvas to scripts
+  blockWebRTCLocalIP: boolean; // Prevent local IP exposure via WebRTC
+  dohEnabled: boolean; // DNS over HTTPS
+  dohProvider: string; // DoH provider URL
+}
+
+/** Reader view appearance customization. */
+export interface ReaderViewTheme {
+  font: 'serif' | 'sans-serif' | 'monospace';
+  fontSize: number; // 12-24
+  lineSpacing: number; // 1.0-2.0
+  columnWidth: number; // 400-900 px
+  bgColor: string; // hex
+  textColor: string; // hex
+}
+
+/** Password generation settings. */
+export interface PasswordGeneratorConfig {
+  length: number; // 8-64
+  includeUppercase: boolean;
+  includeLowercase: boolean;
+  includeNumbers: boolean;
+  includeSymbols: boolean;
+  excludeAmbiguous: boolean; // Exclude 0,O,1,l,I
+}
+
+/** Mouse gesture configuration. */
+export interface MouseGestureConfig {
+  enabled: boolean;
+  gestures: Record<string, string>; // gesture name -> action
+}
+
+/** Performance / power settings. */
+export interface PerformanceSettings {
+  batterySaver: boolean; // Reduce background activity on battery
+  memoryLimitMb: number; // Cap RAM usage (0 = unlimited)
+  preloadPages: boolean; // Speculation rules / preload likely clicks
+  dnsPrefetch: boolean; // Pre-resolve domains on page
+  hardwareAcceleration: boolean; // GPU acceleration
+  tabPriority: Record<string, TabPriority>; // tabId -> priority
+}
+
+/** Reading progress per tab. */
+export interface ReadingProgress {
+  tabId: string;
+  url: string;
+  scrollPercent: number;
+  savedAt: number;
+}
+
+/** Saved collection of pages. */
+export interface CollectionItem {
+  id: string;
+  name: string;
+  urls: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** User note / scratchpad entry. */
+export interface NoteItem {
+  id: string;
+  title: string;
+  content: string;
+  createdAt: number;
+  updatedAt: number;
 }

@@ -3,10 +3,15 @@ import type {
   BookmarkItem,
   BrowserSettings,
   BrowserContainer,
+  BrowserTab,
   BrowserWorkspace,
+  BrowserSession,
+  CollectionItem,
   DownloadItem,
   HistoryRecord,
+  NoteItem,
   ReadingListItem,
+  ReadingProgress,
   SavedPassword,
   SpeedDialItem,
   TabGroup,
@@ -24,6 +29,10 @@ const STORAGE_KEYS = {
   TAB_GROUPS: 'neel.tabgroups.v1',
   PASSWORDS: 'neel.passwords.v1',
   SPEED_DIAL: 'neel.speeddial.v1',
+  BROWSER_SESSIONS: 'neel.sessions.v1',
+  READING_PROGRESS: 'neel.readingprogress.v1',
+  COLLECTION_ITEMS: 'neel.collections.v1',
+  NOTE_ITEMS: 'neel.notes.v1',
 };
 
 const DEFAULT_CONTAINERS: BrowserContainer[] = [
@@ -87,6 +96,18 @@ export function useBrowserStorage() {
   const [speedDial, setSpeedDial] = useState<SpeedDialItem[]>(() =>
     loadArrayStorage<SpeedDialItem>(STORAGE_KEYS.SPEED_DIAL, []),
   );
+  const [browserSessions, setBrowserSessions] = useState<BrowserSession[]>(() =>
+    loadArrayStorage<BrowserSession>(STORAGE_KEYS.BROWSER_SESSIONS, []),
+  );
+  const [readingProgress, setReadingProgress] = useState<ReadingProgress[]>(() =>
+    loadArrayStorage<ReadingProgress>(STORAGE_KEYS.READING_PROGRESS, []),
+  );
+  const [collectionItems, setCollectionItems] = useState<CollectionItem[]>(() =>
+    loadArrayStorage<CollectionItem>(STORAGE_KEYS.COLLECTION_ITEMS, []),
+  );
+  const [noteItems, setNoteItems] = useState<NoteItem[]>(() =>
+    loadArrayStorage<NoteItem>(STORAGE_KEYS.NOTE_ITEMS, []),
+  );
 
   const skipPersistRef = useRef({
     settings: false,
@@ -99,6 +120,10 @@ export function useBrowserStorage() {
     tabGroups: false,
     passwords: false,
     speedDial: false,
+    browserSessions: false,
+    readingProgress: false,
+    collectionItems: false,
+    noteItems: false,
   });
 
   useEffect(() => {
@@ -155,8 +180,6 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      // Private downloads are session-only and never written to disk. Blob URLs
-      // from web-mode downloads only live as long as the page, so drop them.
       const persisted = downloads
         .filter((item) => !item.isPrivate)
         .slice(0, 200)
@@ -228,6 +251,60 @@ export function useBrowserStorage() {
       // ignore
     }
   }, [speedDial]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.browserSessions) {
+      skipPersistRef.current.browserSessions = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.BROWSER_SESSIONS,
+        JSON.stringify(browserSessions.slice(0, 50)),
+      );
+    } catch {
+      // ignore
+    }
+  }, [browserSessions]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.readingProgress) {
+      skipPersistRef.current.readingProgress = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.READING_PROGRESS,
+        JSON.stringify(readingProgress.slice(0, 500)),
+      );
+    } catch {
+      // ignore
+    }
+  }, [readingProgress]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.collectionItems) {
+      skipPersistRef.current.collectionItems = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.COLLECTION_ITEMS, JSON.stringify(collectionItems));
+    } catch {
+      // ignore
+    }
+  }, [collectionItems]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.noteItems) {
+      skipPersistRef.current.noteItems = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.NOTE_ITEMS, JSON.stringify(noteItems));
+    } catch {
+      // ignore
+    }
+  }, [noteItems]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -340,8 +417,6 @@ export function useBrowserStorage() {
   const removeTabGroup = useCallback(
     (id: string) => {
       setTabGroups((prev) => prev.filter((g) => g.id !== id));
-      // Ungroup tabs that were in this group
-      // handled in App via updateTab; exposed here for symmetry
       void id;
     },
     [setTabGroups],
@@ -410,6 +485,102 @@ export function useBrowserStorage() {
     [setSpeedDial],
   );
 
+  // --- Browser Sessions ---
+  const saveBrowserSession = useCallback((tabs: BrowserTab[]) => {
+    setBrowserSessions((prev) => {
+      const next = [{ id: `sess-${Date.now()}`, tabs, savedAt: Date.now() }, ...prev];
+      return next.slice(0, 50);
+    });
+  }, []);
+
+  const removeBrowserSession = useCallback((id: string) => {
+    setBrowserSessions((prev) => prev.filter((s) => s.id !== id));
+  }, []);
+
+  // --- Reading Progress ---
+  const updateReadingProgress = useCallback((tabId: string, url: string, scrollPercent: number) => {
+    setReadingProgress((prev) => {
+      const existing = prev.find((p) => p.tabId === tabId);
+      if (existing) {
+        return prev.map((p) =>
+          p.tabId === tabId ? { ...p, scrollPercent, savedAt: Date.now() } : p,
+        );
+      }
+      return [
+        ...prev,
+        { id: `prog-${Date.now()}`, tabId, url, scrollPercent, savedAt: Date.now() },
+      ].slice(0, 500);
+    });
+  }, []);
+
+  const removeReadingProgress = useCallback((tabId: string) => {
+    setReadingProgress((prev) => prev.filter((p) => p.tabId !== tabId));
+  }, []);
+
+  // --- Collections ---
+  const addCollectionItem = useCallback(
+    (item: Omit<CollectionItem, 'id' | 'createdAt' | 'updatedAt'>) => {
+      setCollectionItems((prev) => [
+        ...prev,
+        {
+          ...item,
+          id: `coll-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      ]);
+    },
+    [setCollectionItems],
+  );
+
+  const updateCollectionItem = useCallback(
+    (id: string, patch: Partial<CollectionItem>) => {
+      setCollectionItems((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: Date.now() } : c)),
+      );
+    },
+    [setCollectionItems],
+  );
+
+  const removeCollectionItem = useCallback(
+    (id: string) => {
+      setCollectionItems((prev) => prev.filter((c) => c.id !== id));
+    },
+    [setCollectionItems],
+  );
+
+  // --- Notes ---
+  const addNoteItem = useCallback(
+    (note: Omit<NoteItem, 'id' | 'createdAt' | 'updatedAt'>) => {
+      setNoteItems((prev) => [
+        ...prev,
+        {
+          ...note,
+          id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      ]);
+    },
+    [setNoteItems],
+  );
+
+  const updateNoteItem = useCallback(
+    (id: string, patch: Partial<NoteItem>) => {
+      setNoteItems((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n)),
+      );
+    },
+    [setNoteItems],
+  );
+
+  const removeNoteItem = useCallback(
+    (id: string) => {
+      setNoteItems((prev) => prev.filter((n) => n.id !== id));
+    },
+    [setNoteItems],
+  );
+
   const resetStorageOnBurn = useCallback(() => {
     skipPersistRef.current = {
       settings: true,
@@ -422,6 +593,10 @@ export function useBrowserStorage() {
       tabGroups: true,
       passwords: true,
       speedDial: true,
+      browserSessions: true,
+      readingProgress: true,
+      collectionItems: true,
+      noteItems: true,
     };
 
     try {
@@ -435,6 +610,10 @@ export function useBrowserStorage() {
       window.localStorage.removeItem(STORAGE_KEYS.TAB_GROUPS);
       window.localStorage.removeItem(STORAGE_KEYS.PASSWORDS);
       window.localStorage.removeItem(STORAGE_KEYS.SPEED_DIAL);
+      window.localStorage.removeItem(STORAGE_KEYS.BROWSER_SESSIONS);
+      window.localStorage.removeItem(STORAGE_KEYS.READING_PROGRESS);
+      window.localStorage.removeItem(STORAGE_KEYS.COLLECTION_ITEMS);
+      window.localStorage.removeItem(STORAGE_KEYS.NOTE_ITEMS);
       window.sessionStorage.clear();
       if ('caches' in window) {
         void window.caches
@@ -456,6 +635,10 @@ export function useBrowserStorage() {
     setTabGroups([]);
     setPasswords([]);
     setSpeedDial([]);
+    setBrowserSessions([]);
+    setReadingProgress([]);
+    setCollectionItems([]);
+    setNoteItems([]);
   }, []);
 
   return {
@@ -495,6 +678,24 @@ export function useBrowserStorage() {
     updateSpeedDialItem,
     removeSpeedDialItem,
     reorderSpeedDialItems,
+    browserSessions,
+    setBrowserSessions,
+    saveBrowserSession,
+    removeBrowserSession,
+    readingProgress,
+    setReadingProgress,
+    updateReadingProgress,
+    removeReadingProgress,
+    collectionItems,
+    setCollectionItems,
+    addCollectionItem,
+    updateCollectionItem,
+    removeCollectionItem,
+    noteItems,
+    setNoteItems,
+    addNoteItem,
+    updateNoteItem,
+    removeNoteItem,
     recordHistory,
     resetStorageOnBurn,
   };

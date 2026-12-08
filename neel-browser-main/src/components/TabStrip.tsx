@@ -4,10 +4,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
+  Copy,
   EyeOff,
+  Flag,
   FolderInput,
   Link,
-  Copy,
   Moon,
   Pin,
   Play,
@@ -22,6 +23,7 @@ import type {
   BrowserWorkspace,
   TabPosition,
   TabGroup,
+  TabPriority,
   BrowserContainer,
 } from '../types/browser';
 import { isInternalUrl } from '../utils/browserHelpers';
@@ -58,6 +60,7 @@ interface TabStripProps {
   onRemoveTabFromGroup: (tabId: string) => void;
   containers: BrowserContainer[];
   onSetTabContainer: (tabId: string, containerId: string | undefined) => void;
+  onSetTabPriority: (tabId: string, priority: TabPriority) => void;
 }
 
 interface TabContextMenuState {
@@ -94,6 +97,7 @@ export function TabStrip({
   onRemoveTabFromGroup,
   containers,
   onSetTabContainer,
+  onSetTabPriority,
 }: TabStripProps) {
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
   const [hoveredTab, setHoveredTab] = useState<{ tabId: string; x: number; y: number } | null>(
@@ -768,6 +772,64 @@ export function TabStrip({
           </button>
           <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
         </>
+      )}
+
+      {/* Tab priority */}
+      {contextTab.status !== 'discarded' && (
+        <>
+          <div
+            className="flex items-center gap-1.5 px-2.5 py-1 text-[10.5px] font-medium"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <Flag className="w-3 h-3" />
+            <span>Tab priority</span>
+          </div>
+          {(['normal', 'high', 'pinned-always'] as const).map((priority) => (
+            <button
+              key={priority}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onSetTabPriority(contextTab.id, priority);
+                setContextMenu(null);
+              }}
+              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <span
+                className="text-[10px] uppercase tracking-wide shrink-0"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {priority}
+              </span>
+              {contextTab.priority === priority && (
+                <span
+                  className="text-[10px] font-mono-tabular"
+                  style={{ color: 'var(--accent-text)' }}
+                >
+                  active
+                </span>
+              )}
+            </button>
+          ))}
+        </>
+      )}
+
+      {/* Wake discarded tab */}
+      {contextTab.status === 'discarded' && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onWakeTab(contextTab.id);
+            setContextMenu(null);
+          }}
+          className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+          style={{ color: 'var(--text-primary)' }}
+        >
+          <Play className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+          <span>Wake Tab</span>
+        </button>
       )}
 
       <button
