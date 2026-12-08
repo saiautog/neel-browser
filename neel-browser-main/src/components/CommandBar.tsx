@@ -7,6 +7,7 @@ import {
   BookOpen,
   Clock,
   Columns2,
+  Calculator,
   Cpu,
   Download,
   EyeOff,
@@ -15,6 +16,7 @@ import {
   Feather,
   Flame,
   Lock,
+  Layout,
   Monitor,
   Moon,
   MoreVertical,
@@ -37,7 +39,14 @@ import type {
   SearchEngineId,
   ThemePreference,
 } from '../types/browser';
-import { INTERNAL_ROUTES, isInternalUrl } from '../utils/browserHelpers';
+import {
+  INTERNAL_ROUTES,
+  isInternalUrl,
+  isMathQuery,
+  evaluateMath,
+  convertUnits,
+  resolveAddressInput,
+} from '../utils/browserHelpers';
 import { SearchEnginePicker } from './SearchEnginePicker';
 
 export type ActivePopover =
@@ -79,6 +88,9 @@ interface CommandBarProps {
   onSetTheme: (theme: ThemePreference) => void;
   onChangeSearchEngine: (engine: SearchEngineId) => void;
   onSetActivePopover: (popover: ActivePopover) => void;
+  onToggleTabSwitcher: () => void;
+  onOpenReadingList: () => void;
+  onAddToReadingList: () => void;
 }
 
 const SUGGESTION_LIMIT = 6;
@@ -114,6 +126,61 @@ function buildSuggestions(
   return out;
 }
 
+/** Instant answers for math, unit conversions, and definitions. */
+export interface InstantSuggestion {
+  url: string;
+  title: string;
+  kind: 'instant';
+}
+
+function buildInstantSuggestions(query: string): InstantSuggestion[] {
+  const q = query.trim();
+  if (!q) return [];
+
+  const lower = q.toLowerCase();
+
+  // Math: "2+2", "sqrt(16)", etc.
+  if (isMathQuery(q)) {
+    const result = evaluateMath(q);
+    if (result !== null) {
+      return [
+        {
+          url: `neel://instant/math?result=${encodeURIComponent(String(result))}`,
+          title: `${q} = ${result}`,
+          kind: 'instant',
+        },
+      ];
+    }
+  }
+
+  // Unit conversion: "10 km to mi", "100 c to f"
+  const conversion = convertUnits(q);
+  if (conversion) {
+    return [
+      {
+        url: `neel://instant/convert?result=${encodeURIComponent(conversion)}`,
+        title: conversion,
+        kind: 'instant',
+      },
+    ];
+  }
+
+  // Define: "define <word>" or "what is <word>"
+  const defineMatch = lower.match(/^(define|what is|what's)\s+(.+)$/);
+  if (defineMatch) {
+    const term = defineMatch[2].trim();
+    return [
+      {
+        url: `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(term)}`,
+        title: `Define "${term}" on Wikipedia`,
+        kind: 'instant',
+      },
+    ];
+  }
+
+  return [];
+}
+
 export function CommandBar({
   activeTab,
   isSplitActive,
@@ -143,6 +210,9 @@ export function CommandBar({
   onSetTheme,
   onChangeSearchEngine,
   onSetActivePopover,
+  onToggleTabSwitcher,
+  onOpenReadingList,
+  onAddToReadingList,
 }: CommandBarProps) {
   const [addressDraft, setAddressDraft] = useState('');
   const [focused, setFocused] = useState(false);
@@ -155,7 +225,12 @@ export function CommandBar({
   );
   suggestionsRef.current = suggestions;
 
-  const chooseSuggestion = (suggestion: AddressSuggestion) => {
+  const instantSuggestions = useMemo(
+    () => (focused ? buildInstantSuggestions(addressDraft) : []),
+    [addressDraft, focused],
+  );
+
+  const chooseSuggestion = (suggestion: AddressSuggestion | InstantSuggestion) => {
     setSuggestionIndex(-1);
     addressInputRef.current?.blur();
     onNavigateAddress(suggestion.url);
@@ -184,7 +259,10 @@ export function CommandBar({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const selected = suggestionIndex >= 0 ? suggestionsRef.current[suggestionIndex] : null;
+    const selected =
+      suggestionIndex >= 0
+        ? [...instantSuggestions, ...suggestionsRef.current][suggestionIndex]
+        : null;
     const trimmed = addressDraft.trim();
     if (!trimmed) return;
     setSuggestionIndex(-1);
@@ -193,10 +271,11 @@ export function CommandBar({
   };
 
   const handleAddressKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown' && suggestionsRef.current.length > 0) {
+    const totalSuggestions = instantSuggestions.length + suggestionsRef.current.length;
+    if (e.key === 'ArrowDown' && totalSuggestions > 0) {
       e.preventDefault();
-      setSuggestionIndex((prev) => Math.min(prev + 1, suggestionsRef.current.length - 1));
-    } else if (e.key === 'ArrowUp' && suggestionsRef.current.length > 0) {
+      setSuggestionIndex((prev) => Math.min(prev + 1, totalSuggestions - 1));
+    } else if (e.key === 'ArrowUp' && totalSuggestions > 0) {
       e.preventDefault();
       setSuggestionIndex((prev) => Math.max(prev - 1, -1));
     } else if (e.key === 'Escape') {
@@ -325,6 +404,21 @@ export function CommandBar({
             setSuggestionIndex(-1);
           }}
           onKeyDown={handleAddressKeyDown}
+          onPaste={async (e) => {
+            e.preventDefault();
+            const clipboardData = e.clipboardData;
+            const textFromEvent = clipboardData?.getData('text');
+            let clipboardText = textFromEvent ? textFromEvent.trim() : null;
+            if (!clipboardText) {
+              clipboardText = await navigator.clipboard?.readText();
+            }
+            if (!clipboardText) return;
+            clipboardText = clipboardText.trim();
+            if (!clipboardText) return;
+            const targetUrl = resolveAddressInput(clipboardText, searchEngine);
+            addressInputRef.current?.blur();
+            onNavigateAddress(targetUrl);
+          }}
           placeholder="Search or enter address"
           aria-label="Address and search bar"
           aria-expanded={suggestions.length > 0}
@@ -394,6 +488,52 @@ export function CommandBar({
         />
       </form>
 
+      {/* Instant answers (math, conversions, definitions) */}
+      {focused && instantSuggestions.length > 0 && (
+        <div
+          id="neel-address-suggestions"
+          role="listbox"
+          aria-label="Address suggestions"
+          className="absolute left-2 right-2 top-[46px] rounded-lg p-1 shadow-lg border z-50"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-strong)',
+          }}
+        >
+          {instantSuggestions.map((suggestion, index) => (
+            <button
+              key={`instant-${index}`}
+              type="button"
+              role="option"
+              aria-selected={index === suggestionIndex}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                chooseSuggestion(suggestion);
+              }}
+              onMouseEnter={() => setSuggestionIndex(index)}
+              className={`flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-md text-left cursor-pointer ${
+                index === suggestionIndex ? 'bg-[var(--bg-surface-hover)]' : ''
+              }`}
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Calculator
+                className="w-3.5 h-3.5 shrink-0"
+                style={{ color: 'var(--accent-text)' }}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-medium truncate">{suggestion.title}</span>
+                <span
+                  className="block text-[10.5px] truncate font-mono-tabular"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  Instant answer
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Local (history/bookmark) address suggestions — pure client-side. */}
       {focused && suggestions.length > 0 && (
         <div
@@ -411,15 +551,18 @@ export function CommandBar({
               key={`${suggestion.kind}-${suggestion.url}`}
               type="button"
               role="option"
-              aria-selected={index === suggestionIndex}
+              aria-selected={index === suggestionIndex - instantSuggestions.length}
               onMouseDown={(e) => {
                 // Keep input focus until the choice is applied.
                 e.preventDefault();
                 chooseSuggestion(suggestion);
               }}
-              onMouseEnter={() => setSuggestionIndex(index)}
+              onMouseEnter={() => setSuggestionIndex(instantSuggestions.length + index)}
               className={`flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-md text-left cursor-pointer ${
-                index === suggestionIndex ? 'bg-[var(--bg-surface-hover)]' : ''
+                suggestionIndex >= instantSuggestions.length &&
+                suggestionIndex - instantSuggestions.length === index
+                  ? 'bg-[var(--bg-surface-hover)]'
+                  : ''
               }`}
               style={{ color: 'var(--text-primary)' }}
             >
@@ -537,6 +680,26 @@ export function CommandBar({
               type="button"
               role="menuitem"
               onClick={() => {
+                onToggleTabSwitcher();
+                onSetActivePopover('none');
+              }}
+              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Layout className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+              <span>Switch tab</span>
+              <span
+                className="text-[10.5px] font-mono-tabular"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Ctrl+Shift+A
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
                 onNewTab(true);
                 onSetActivePopover('none');
               }}
@@ -636,6 +799,20 @@ export function CommandBar({
               </button>
             )}
 
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onAddToReadingList();
+                onSetActivePopover('none');
+              }}
+              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Clock className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+              <span>Add to reading list</span>
+            </button>
+
             <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
 
             <button
@@ -650,6 +827,20 @@ export function CommandBar({
             >
               <Bookmark className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
               <span>Bookmarks</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onOpenReadingList();
+                onSetActivePopover('none');
+              }}
+              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Clock className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+              <span>Reading list</span>
             </button>
 
             <button

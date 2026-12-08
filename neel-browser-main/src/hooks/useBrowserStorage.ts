@@ -5,6 +5,7 @@ import type {
   BrowserWorkspace,
   DownloadItem,
   HistoryRecord,
+  ReadingListItem,
 } from '../types/browser';
 import { DEFAULT_SETTINGS, DEFAULT_WORKSPACES, isInternalUrl } from '../utils/browserHelpers';
 
@@ -14,6 +15,7 @@ const STORAGE_KEYS = {
   HISTORY: 'neel.history.v1',
   WORKSPACES: 'neel.workspaces.v1',
   DOWNLOADS: 'neel.downloads.v1',
+  READING_LIST: 'neel.reading.v1',
 };
 
 function loadJsonStorage<T>(key: string, fallback: T): T {
@@ -53,6 +55,9 @@ export function useBrowserStorage() {
   const [downloads, setDownloads] = useState<DownloadItem[]>(() =>
     loadArrayStorage<DownloadItem>(STORAGE_KEYS.DOWNLOADS, []),
   );
+  const [readingList, setReadingList] = useState<ReadingListItem[]>(() =>
+    loadArrayStorage<ReadingListItem>(STORAGE_KEYS.READING_LIST, []),
+  );
 
   const skipPersistRef = useRef({
     settings: false,
@@ -60,6 +65,7 @@ export function useBrowserStorage() {
     history: false,
     workspaces: false,
     downloads: false,
+    readingList: false,
   });
 
   useEffect(() => {
@@ -131,6 +137,18 @@ export function useBrowserStorage() {
   }, [downloads]);
 
   useEffect(() => {
+    if (skipPersistRef.current.readingList) {
+      skipPersistRef.current.readingList = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.READING_LIST, JSON.stringify(readingList));
+    } catch {
+      // ignore
+    }
+  }, [readingList]);
+
+  useEffect(() => {
     const root = document.documentElement;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -163,6 +181,38 @@ export function useBrowserStorage() {
     });
   }, []);
 
+  const addReadingListItem = useCallback(
+    (item: Omit<ReadingListItem, 'id' | 'addedAt' | 'isRead'>) => {
+      setReadingList((prev) => {
+        if (prev.some((i) => i.url === item.url)) return prev;
+        return [
+          {
+            ...item,
+            id: `read-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            addedAt: Date.now(),
+            isRead: false,
+          },
+          ...prev,
+        ];
+      });
+    },
+    [setReadingList],
+  );
+
+  const removeReadingListItem = useCallback(
+    (id: string) => {
+      setReadingList((prev) => prev.filter((i) => i.id !== id));
+    },
+    [setReadingList],
+  );
+
+  const toggleReadingListItem = useCallback(
+    (id: string) => {
+      setReadingList((prev) => prev.map((i) => (i.id === id ? { ...i, isRead: !i.isRead } : i)));
+    },
+    [setReadingList],
+  );
+
   const resetStorageOnBurn = useCallback(() => {
     skipPersistRef.current = {
       settings: true,
@@ -170,6 +220,7 @@ export function useBrowserStorage() {
       history: true,
       workspaces: true,
       downloads: true,
+      readingList: true,
     };
 
     try {
@@ -178,6 +229,7 @@ export function useBrowserStorage() {
       window.localStorage.removeItem(STORAGE_KEYS.HISTORY);
       window.localStorage.removeItem(STORAGE_KEYS.WORKSPACES);
       window.localStorage.removeItem(STORAGE_KEYS.DOWNLOADS);
+      window.localStorage.removeItem(STORAGE_KEYS.READING_LIST);
       window.sessionStorage.clear();
       if ('caches' in window) {
         void window.caches
@@ -194,6 +246,7 @@ export function useBrowserStorage() {
     setBookmarks([]);
     setHistory([]);
     setDownloads([]);
+    setReadingList([]);
   }, []);
 
   return {
@@ -207,6 +260,11 @@ export function useBrowserStorage() {
     setHistory,
     downloads,
     setDownloads,
+    readingList,
+    setReadingList,
+    addReadingListItem,
+    removeReadingListItem,
+    toggleReadingListItem,
     recordHistory,
     resetStorageOnBurn,
   };

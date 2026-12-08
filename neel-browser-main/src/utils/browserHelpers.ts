@@ -344,3 +344,104 @@ export function estimateTabRamMb(tab: BrowserTab): number {
   const htmlKb = (tab.browseData?.shieldReport.cleanedHtmlBytes ?? 60000) / 1024;
   return Number((36 + Math.min(44, htmlKb * 0.14)).toFixed(1));
 }
+
+/** Extracts a Chrome-style text fragment from a URL (#:~:text=...).
+ * Returns the decoded text to search for, or undefined if none present. */
+export function extractTextFragment(url: string): string | undefined {
+  try {
+    const hash = new URL(url).hash;
+    const match = hash.match(/#~:text=([^&]*)/);
+    if (!match) return undefined;
+    const text = decodeURIComponent(match[1]).replace(/,.*$/, '').trim();
+    return text || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Strips the text fragment from a URL so the server never sees it. */
+export function stripTextFragment(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = parsed.hash.replace(/~:text=[^&]*/, '');
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+/** Common unit conversions for instant answers. */
+type ConversionTable = Record<string, Record<string, number | ((n: number) => number)>>;
+const UNIT_CONVERSIONS: ConversionTable = {
+  km: { mi: 0.621371, m: 1000, cm: 100000 },
+  mi: { km: 1.60934, m: 1609.34, cm: 160934 },
+  m: { km: 0.001, mi: 0.000621371, cm: 100 },
+  cm: { km: 0.00001, mi: 0.00000621371, m: 0.01 },
+  kg: { lb: 2.20462, g: 1000 },
+  lb: { kg: 0.453592, g: 453.592 },
+  g: { kg: 0.001, lb: 0.00220462 },
+  c: { f: (c: number) => c * 1.8 + 32 },
+  f: { c: (f: number) => (f - 32) / 1.8 },
+};
+
+const UNIT_ALIASES: Record<string, string> = {
+  kilometers: 'km',
+  kilometer: 'km',
+  kilometres: 'km',
+  miles: 'mi',
+  mile: 'mi',
+  meters: 'm',
+  metre: 'm',
+  metres: 'm',
+  centimeters: 'cm',
+  centimetre: 'cm',
+  centimetres: 'cm',
+  kilograms: 'kg',
+  kilogram: 'kg',
+  pounds: 'lb',
+  pound: 'lb',
+  grams: 'g',
+  gram: 'g',
+  celsius: 'c',
+  fahrenheit: 'f',
+};
+
+/** Try to evaluate a simple math expression safely. */
+export function evaluateMath(expr: string): number | null {
+  const cleaned = expr.replace(/[^0-9+\-*/().^ ]/g, '');
+  if (!/^[0-9+\-*/().^ ]+$/.test(cleaned)) return null;
+  try {
+    const fn = new Function('return ' + cleaned.replace(/\^/g, '**'));
+    const result = fn();
+    if (typeof result === 'number' && Number.isFinite(result)) return result;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/** Try unit conversion: "10 km to mi", "100 c to f". Returns result string or null. */
+export function convertUnits(expr: string): string | null {
+  const match = expr.match(/^([\d.]+)\s*([a-zA-Z]+)\s*to\s*([a-zA-Z]+)$/);
+  if (!match) return null;
+  const value = parseFloat(match[1]);
+  const from = UNIT_ALIASES[match[2].toLowerCase()] ?? match[2].toLowerCase();
+  const to = UNIT_ALIASES[match[3].toLowerCase()] ?? match[3].toLowerCase();
+  const table = UNIT_CONVERSIONS[from];
+  if (!table) return null;
+  const rate = table[to];
+  if (typeof rate === 'number') {
+    const result = value * rate;
+    return `${value} ${match[2]} = ${result} ${match[3]}`;
+  }
+  if (rate && typeof rate === 'function') {
+    const result = rate(value);
+    return `${value}°${match[2].toUpperCase()} = ${result.toFixed(1)}°${match[3].toUpperCase()}`;
+  }
+  return null;
+}
+
+/** Detect if a query looks like a math expression. */
+export function isMathQuery(q: string): boolean {
+  return /^[\d\s+\-*/().^%]+$/.test(q.trim()) && /[\d]/.test(q.trim());
+}

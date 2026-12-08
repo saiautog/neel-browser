@@ -103,8 +103,53 @@ function buildBridgeScript(nonce: string, token: string, baseHref: string): stri
       applyMuteState();
     } else if (data.type === 'neel:find') {
       handleFind(String(data.query || ''), String(data.direction || 'set'));
+    } else if (data.type === 'neel:scroll-to-text') {
+      handleScrollToText(String(data.text || ''));
     }
   });
+
+  function handleScrollToText(text) {
+    if (!text) return;
+    try {
+      var found = window.find(text);
+      if (found) {
+        var sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+          var range = sel.getRangeAt(0);
+          range.startContainer?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+        }
+      }
+    } catch (_err) {
+      // Ignore
+    }
+  }
+
+  // Capture text selection on contextmenu for "search selection" feature.
+  document.addEventListener(
+    'contextmenu',
+    function (e) {
+      try {
+        var sel = window.getSelection();
+        var text = sel ? sel.toString().trim() : '';
+        if (text) {
+          var rect = sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null;
+          window.parent.postMessage(
+            {
+              type: 'neel:selection',
+              token: TOKEN,
+              text: text,
+              x: rect ? rect.left : e.clientX,
+              y: rect ? rect.top : e.clientY,
+            },
+            '*',
+          );
+        }
+      } catch (_err) {
+        // Ignore
+      }
+    },
+    true,
+  );
 
   function handleFind(query, direction) {
     var state = window.__neelFind || { marks: [], active: -1 };

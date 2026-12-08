@@ -168,6 +168,7 @@ export interface BrowserTab {
   errorMessage: string | null;
   lastActiveAt: number;
   estimatedRamMb: number;
+  textFragment?: string;
 }
 
 export interface BookmarkItem {
@@ -182,6 +183,15 @@ export interface HistoryRecord {
   title: string;
   url: string;
   visitedAt: number;
+}
+
+export interface ReadingListItem {
+  id: string;
+  title: string;
+  url: string;
+  excerpt?: string;
+  addedAt: number;
+  isRead: boolean;
 }
 
 export type DownloadStatus = 'started' | 'paused' | 'finished' | 'failed' | 'cancelled' | 'blocked';

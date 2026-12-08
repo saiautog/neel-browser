@@ -7,6 +7,9 @@ import { DownloadsPopover } from './components/DownloadsPopover';
 import { MemoryPopover } from './components/MemoryPopover';
 import { ShieldPopover } from './components/ShieldPopover';
 import { TabStrip } from './components/TabStrip';
+import { TabSwitcher } from './components/TabSwitcher';
+import { SearchSelectionMenu } from './components/SearchSelectionMenu';
+import { ReadingListPage } from './components/ReadingListPage';
 import { TabViewport } from './components/TabViewport';
 import { Search } from 'lucide-react';
 import { WorkspacePopover } from './components/WorkspacePopover';
@@ -36,6 +39,8 @@ import {
   resolveAddressInput,
   upgradeHttpUrlToHttps,
   stripTrackingParamsFromUrl,
+  extractTextFragment,
+  stripTextFragment,
 } from './utils/browserHelpers';
 import {
   burnNativeSession,
@@ -91,6 +96,11 @@ export default function App() {
     setHistory,
     downloads,
     setDownloads,
+    readingList,
+    setReadingList,
+    addReadingListItem,
+    removeReadingListItem,
+    toggleReadingListItem,
     recordHistory,
     resetStorageOnBurn,
   } = useBrowserStorage();
@@ -101,6 +111,9 @@ export default function App() {
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
   const [activePopover, setActivePopover] = useState<ActivePopover>('none');
   const [burnConfirmOpen, setBurnConfirmOpen] = useState(false);
+  const [tabSwitcherOpen, setTabSwitcherOpen] = useState(false);
+  const [readingListOpen, setReadingListOpen] = useState(false);
+  const [selectedText, setSelectedText] = useState({ text: '', x: 0, y: 0 });
   const { statusNotice, flashNotice } = useStatusNotice();
 
   const addressInputRef = useRef<HTMLInputElement | null>(null);
@@ -346,7 +359,13 @@ export default function App() {
       abortTabFetch(tabId);
       setActivePopover('none');
 
-      if (isInternalUrl(targetUrl)) {
+      // Extract Chrome-style text fragment (#:~:text=...) before the URL is
+      // sent to the server or webview. The fragment is stored on the tab and
+      // applied after the page loads.
+      const textFragment = extractTextFragment(targetUrl);
+      const cleanUrl = textFragment ? stripTextFragment(targetUrl) : targetUrl;
+
+      if (isInternalUrl(cleanUrl)) {
         const normalized = targetUrl.toLowerCase();
         const title = getInternalTitle(normalized);
         delete pendingHttpsUpgradeRef.current[tabId];
@@ -381,13 +400,13 @@ export default function App() {
         const targetTab = tabsRef.current.find((t) => t.id === tabId);
         const privateFlag = options?.isPrivate ?? targetTab?.isPrivate ?? false;
         const willUpgrade =
-          /^http:\/\//i.test(targetUrl) && effSettings.httpsOnly && !allowHttpFallback;
-        const displayUrl = willUpgrade ? upgradeHttpUrlToHttps(targetUrl) : targetUrl;
+          /^http:\/\//i.test(cleanUrl) && effSettings.httpsOnly && !allowHttpFallback;
+        const displayUrl = willUpgrade ? upgradeHttpUrlToHttps(cleanUrl) : cleanUrl;
         const generation = nextNativeGeneration(tabId);
 
         if (willUpgrade) {
           pendingHttpsUpgradeRef.current[tabId] = {
-            originalHttpUrl: targetUrl,
+            originalHttpUrl: cleanUrl,
             attemptedHttpsUrl: displayUrl,
             reason: 'HTTPS connection could not be established.',
           };
@@ -398,12 +417,13 @@ export default function App() {
         updateTab(tabId, (tab) => {
           const title = getHostnameLabel(displayUrl) || displayUrl;
           const nextStack = pushHistory
-            ? [...tab.historyStack.slice(0, tab.historyIndex + 1), { url: displayUrl, title }]
+            ? [...tab.historyStack.slice(0, tab.historyIndex + 1), { url: cleanUrl, title }]
             : tab.historyStack;
           return {
             ...tab,
-            url: displayUrl,
+            url: cleanUrl,
             title,
+            textFragment,
             isSleeping: false,
             readerMode: false,
             status: 'loading',
@@ -418,7 +438,7 @@ export default function App() {
         try {
           await openNativeTab({
             tabId,
-            url: willUpgrade ? targetUrl : displayUrl,
+            url: willUpgrade ? cleanUrl : displayUrl,
             rect: getPaneRectForTab(tabId),
             privateMode: privateFlag,
             muted: targetTab?.isMuted ?? false,
@@ -453,21 +473,22 @@ export default function App() {
       const controller = new AbortController();
       abortMapRef.current.set(tabId, controller);
 
-      const host = getHostnameLabel(targetUrl);
+      const host = getHostnameLabel(cleanUrl);
       const shieldActiveForSite =
         effSettings.shieldEnabled && !effSettings.shieldDisabledHosts.includes(host);
 
       const existingTab = tabsRef.current.find((t) => t.id === tabId);
       const privateTabFlag = options?.isPrivate ?? existingTab?.isPrivate ?? false;
       updateTab(tabId, (tab) => {
-        const title = host || targetUrl;
+        const title = host || cleanUrl;
         const nextStack = pushHistory
-          ? [...tab.historyStack.slice(0, tab.historyIndex + 1), { url: targetUrl, title }]
+          ? [...tab.historyStack.slice(0, tab.historyIndex + 1), { url: cleanUrl, title }]
           : tab.historyStack;
         return {
           ...tab,
-          url: targetUrl,
+          url: cleanUrl,
           title,
+          textFragment,
           isSleeping: false,
           readerMode: false,
           status: 'loading',
@@ -480,7 +501,7 @@ export default function App() {
       });
 
       const params = new URLSearchParams({
-        url: targetUrl,
+        url: cleanUrl,
         shield: shieldActiveForSite ? '1' : '0',
         cosmetic: effSettings.cosmeticBlocking ? '1' : '0',
         stripParams: effSettings.stripTrackingParams ? '1' : '0',
@@ -506,8 +527,8 @@ export default function App() {
 
         if (res.status === 426 && data.httpsUpgradeFailed) {
           const warning: HttpsWarningState = {
-            originalHttpUrl: data.originalHttpUrl || targetUrl,
-            attemptedHttpsUrl: data.attemptedHttpsUrl || targetUrl,
+            originalHttpUrl: data.originalHttpUrl || cleanUrl,
+            attemptedHttpsUrl: data.attemptedHttpsUrl || cleanUrl,
             reason:
               data.error || 'This website does not support a secure encrypted HTTPS connection.',
           };
@@ -563,10 +584,24 @@ export default function App() {
 
   const handleNavigateInputForTab = useCallback(
     (tabId: string, rawInput: string) => {
+      // Instant answer results (math, conversions) are shown as a notice,
+      // not navigated to.
+      if (/^neel:\/\/instant\//i.test(rawInput)) {
+        try {
+          const parsed = new URL(rawInput);
+          const result = parsed.searchParams.get('result');
+          if (result) {
+            flashNotice(decodeURIComponent(result));
+            return;
+          }
+        } catch {
+          // ignore
+        }
+      }
       const targetUrl = resolveAddressInput(rawInput, settingsRef.current.searchEngine);
       void navigateTabToUrl(tabId, targetUrl, { pushHistory: true });
     },
-    [navigateTabToUrl],
+    [flashNotice, navigateTabToUrl],
   );
 
   const handleNewTab = useCallback(
@@ -718,6 +753,27 @@ export default function App() {
     }
     flashNotice('Tab restored');
   }, [flashNotice, navigateTabToUrl]);
+
+  const handleToggleTabSwitcher = useCallback(() => {
+    setTabSwitcherOpen((prev) => !prev);
+  }, []);
+
+  const handleAddToReadingList = useCallback(() => {
+    const current = activeTabRef.current;
+    if (isInternalUrl(current.url)) return;
+    addReadingListItem({
+      title: current.title || getHostnameLabel(current.url) || current.url,
+      url: current.url,
+    });
+    flashNotice('Added to reading list');
+  }, [addReadingListItem, flashNotice]);
+
+  const handleSearchSelection = useCallback(() => {
+    if (!selectedText.text) return;
+    const targetUrl = resolveAddressInput(selectedText.text, settingsRef.current.searchEngine);
+    void navigateTabToUrl(activeTabIdRef.current, targetUrl, { pushHistory: true });
+    setSelectedText({ text: '', x: 0, y: 0 });
+  }, [selectedText.text, navigateTabToUrl]);
 
   const handleDuplicateTab = useCallback(
     (tabId: string) => {
@@ -1153,6 +1209,9 @@ export default function App() {
       if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 't') {
         event.preventDefault();
         handleReopenClosedTab();
+      } else if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        handleToggleTabSwitcher();
       } else if (
         event.ctrlKey &&
         !event.shiftKey &&
@@ -1165,7 +1224,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleReopenClosedTab, openFind]);
+  }, [handleReopenClosedTab, openFind, handleToggleTabSwitcher]);
 
   const currentHost = getHostnameLabel(activeTab.url);
   const isSiteShieldDisabled = Boolean(
@@ -1213,6 +1272,7 @@ export default function App() {
       onClearDownloads={handleClearDownloads}
       ref={tabViewportRef}
       onFindStats={(count, active) => handleFindResult({ count, active })}
+      onSelection={(text, x, y) => setSelectedText({ text, x, y })}
     />
   );
 
@@ -1243,6 +1303,7 @@ export default function App() {
         onWakeTab={handleWakeTab}
         onDuplicateTab={handleDuplicateTab}
         onSleepOtherTabs={() => handleSleepOtherTabs(activeTab.id)}
+        flashNotice={flashNotice}
         onOpenTabInSplit={handleOpenTabInSplit}
         onMoveTabToWorkspace={handleMoveTabToWorkspace}
         onNewTab={() => handleNewTab(false)}
@@ -1545,6 +1606,9 @@ export default function App() {
           onSetTheme={(theme) => handleUpdateSettings({ theme })}
           onChangeSearchEngine={(searchEngine) => handleUpdateSettings({ searchEngine })}
           onSetActivePopover={setActivePopover}
+          onToggleTabSwitcher={handleToggleTabSwitcher}
+          onOpenReadingList={() => setReadingListOpen(true)}
+          onAddToReadingList={handleAddToReadingList}
         />
 
         {activePopover === 'shield' && (
@@ -1593,6 +1657,55 @@ export default function App() {
           />
         )}
       </div>
+
+      {tabSwitcherOpen && (
+        <TabSwitcher
+          open={true}
+          onClose={() => setTabSwitcherOpen(false)}
+          tabs={workspaceTabs}
+          activeTabId={activeTab.id}
+          onSelectTab={handleSelectTab}
+          onCloseTab={handleCloseTab}
+          onDuplicateTab={handleDuplicateTab}
+        />
+      )}
+
+      {selectedText.text && (
+        <SearchSelectionMenu
+          open={true}
+          text={selectedText.text}
+          x={selectedText.x}
+          y={selectedText.y}
+          searchEngine={settings.searchEngine}
+          onSearch={handleSearchSelection}
+          onClose={() => setSelectedText({ text: '', x: 0, y: 0 })}
+        />
+      )}
+
+      {readingListOpen && (
+        <ReadingListPage
+          items={readingList}
+          onAddItem={({ title, url }) => {
+            addReadingListItem({ title, url });
+            setReadingListOpen(false);
+            flashNotice('Added to reading list');
+          }}
+          onRemoveItem={removeReadingListItem}
+          onToggleRead={toggleReadingListItem}
+          onOpenItem={(item, newTab) => {
+            setReadingListOpen(false);
+            if (newTab) {
+              handleNewTab(false, item.url);
+            } else {
+              void navigateTabToUrl(activeTab.id, item.url, { pushHistory: true });
+            }
+          }}
+          onClearRead={() => {
+            setReadingList(readingList.filter((i) => i.isRead));
+            setReadingListOpen(false);
+          }}
+        />
+      )}
 
       <div className="flex flex-1 min-h-0 w-full overflow-hidden">
         {tabPosition === 'left' && tabStripBlock}

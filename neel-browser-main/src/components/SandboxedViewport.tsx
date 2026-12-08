@@ -17,6 +17,10 @@ interface SandboxedViewportProps {
   onDownloadLink: (url: string, fileName: string) => void;
   /** Find in page results bubble up from the sanitized page. */
   onFindStats?: (count: number, active: number) => void;
+  /** Text fragment to scroll to after the iframe loads (#:~:text=...). */
+  textFragment?: string;
+  /** Selected text from a right-click on the page bubbles up here. */
+  onSelection?: (text: string, x: number, y: number) => void;
 }
 
 export interface SandboxedViewportHandle {
@@ -35,6 +39,8 @@ const SandboxedViewportInner = forwardRef<SandboxedViewportHandle, SandboxedView
       onNavigateLink,
       onDownloadLink,
       onFindStats,
+      textFragment,
+      onSelection,
     },
     ref,
   ) => {
@@ -58,6 +64,22 @@ const SandboxedViewportInner = forwardRef<SandboxedViewportHandle, SandboxedView
       },
       [bridgeToken],
     );
+
+    const postScrollToText = useCallback(() => {
+      if (!textFragment) return;
+      try {
+        iframeRef.current?.contentWindow?.postMessage(
+          {
+            type: 'neel:scroll-to-text',
+            token: bridgeToken,
+            text: textFragment,
+          },
+          '*',
+        );
+      } catch {
+        // Ignore frame not ready
+      }
+    }, [bridgeToken, textFragment]);
 
     useImperativeHandle(
       ref,
@@ -88,7 +110,8 @@ const SandboxedViewportInner = forwardRef<SandboxedViewportHandle, SandboxedView
 
     useEffect(() => {
       pushMuteState(isMuted);
-    }, [isMuted, pushMuteState]);
+      postScrollToText();
+    }, [isMuted, pushMuteState, postScrollToText]);
 
     // Expose find imperatively when a callback isn't wired (e.g. direct ref use).
     useImperativeHandle(
@@ -113,6 +136,9 @@ const SandboxedViewportInner = forwardRef<SandboxedViewportHandle, SandboxedView
           fileName?: unknown;
           count?: unknown;
           active?: unknown;
+          text?: unknown;
+          x?: unknown;
+          y?: unknown;
         } | null;
 
         if (!data || data.token !== bridgeToken) {
@@ -144,12 +170,21 @@ const SandboxedViewportInner = forwardRef<SandboxedViewportHandle, SandboxedView
           if (typeof data.count === 'number' && typeof data.active === 'number' && onFindStats) {
             onFindStats(data.count, data.active);
           }
+        } else if (data.type === 'neel:selection') {
+          if (
+            typeof data.text === 'string' &&
+            typeof data.x === 'number' &&
+            typeof data.y === 'number' &&
+            onSelection
+          ) {
+            onSelection(data.text, data.x, data.y);
+          }
         }
       };
 
       window.addEventListener('message', handleMessage);
       return () => window.removeEventListener('message', handleMessage);
-    }, [bridgeToken, onDownloadLink, onNavigateLink, onFindStats]);
+    }, [bridgeToken, onDownloadLink, onNavigateLink, onFindStats, onSelection]);
 
     return (
       <iframe

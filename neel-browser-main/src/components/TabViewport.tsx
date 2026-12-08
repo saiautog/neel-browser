@@ -65,6 +65,8 @@ interface TabViewportProps {
   onChooseDownloadPath: (item: DownloadItem) => void;
   /** Find in page stats bubble up from the (web) iframe. */
   onFindStats?: (count: number, active: number) => void;
+  /** Selected text from a right-click on the page bubbles up here. */
+  onSelection?: (text: string, x: number, y: number) => void;
 }
 
 interface TabViewportHandle {
@@ -108,6 +110,7 @@ const TabViewportInner = forwardRef<TabViewportHandle, TabViewportProps>(
       onDiscardDownload,
       onChooseDownloadPath,
       onFindStats,
+      onSelection,
     }: TabViewportProps,
     ref: ForwardedRef<TabViewportHandle>,
   ) => {
@@ -440,6 +443,8 @@ const TabViewportInner = forwardRef<TabViewportHandle, TabViewportProps>(
           onDownloadLink={(url, fileName) => onDownloadLink(url, fileName, tab.isPrivate)}
           ref={sandboxRef}
           onFindStats={onFindStats}
+          textFragment={tab.textFragment}
+          onSelection={onSelection}
         />
       );
     }

@@ -6,6 +6,7 @@ import {
   Columns2,
   EyeOff,
   FolderInput,
+  Link,
   Copy,
   Moon,
   Pin,
@@ -41,6 +42,7 @@ interface TabStripProps {
   onNewTab: () => void;
   onDuplicateTab: (tabId: string) => void;
   onSleepOtherTabs: () => void;
+  flashNotice: (message: string) => void;
   nativeMode: boolean;
   minTabWidthPx: number;
 }
@@ -71,6 +73,7 @@ export function TabStrip({
   onNewTab,
   onDuplicateTab,
   onSleepOtherTabs,
+  flashNotice,
   nativeMode,
   minTabWidthPx,
 }: TabStripProps) {
@@ -596,6 +599,44 @@ export function TabStrip({
           <Copy className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
           <span>Duplicate Tab</span>
         </button>
+      )}
+
+      {!contextTab.isPinned && isInternalUrl(contextTab.url) === false && (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              if (navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(contextTab.url);
+                flashNotice('Tab URL copied');
+              }
+              setContextMenu(null);
+            }}
+            className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            <Link className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+            <span>Copy tab URL</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              if (navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(contextTab.title || contextTab.url);
+                flashNotice('Tab title copied');
+              }
+              setContextMenu(null);
+            }}
+            className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            <Link className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+            <span>Copy page title</span>
+          </button>
+          <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+        </>
       )}
 
       <button
