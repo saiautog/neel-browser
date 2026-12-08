@@ -695,9 +695,9 @@ pub async fn find_in_page(
     // scroll the active one into view. Reports {count, active} back to the UI.
     let script = [
         "(function(){",
-        "  const term=JSON.parse(",
+        "  const term=",
         &safe_query,
-        ");",
+        ";",
         "  const direction='",
         &direction,
         "';",
@@ -761,6 +761,14 @@ pub async fn find_in_page(
 
 fn parse_find_stats(result: &str) -> (u32, u32) {
     let value: Value = serde_json::from_str(result).unwrap_or(Value::Null);
+    // WebView2 re-serializes the script's return value as JSON, so when the
+    // script returns JSON.stringify({...}) we end up double-encoded. Unwrap one
+    // layer if the first parse yielded a string.
+    let value = if value.is_string() {
+        serde_json::from_str(value.as_str().unwrap_or_default()).unwrap_or(Value::Null)
+    } else {
+        value
+    };
     let count = value
         .get("count")
         .and_then(|v| v.as_u64())

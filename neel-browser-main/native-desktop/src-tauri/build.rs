@@ -28,6 +28,7 @@ fn main() {
             "open_downloaded_file",
             "reveal_downloaded_file",
             "burn_session",
+            "find_in_page",
             "get_window_maximized",
             "minimize_window",
             "toggle_maximize_window",

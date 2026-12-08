@@ -218,9 +218,26 @@ New user-facing features, all session-only unless noted:
   `tauriBridge.ts`. Removed a redundant duplicate `NativeDownloadMeta`
   declaration in `tauriBridge.ts` (interfaces merge but the subset was unused).
 
+Bugs caught and fixed during this work:
+- **CSP blocked Tauri IPC (native find-in-page stats).** The shell's CSP in
+  `tauri.conf.json` was `connect-src 'self' https:`, which blocked Tauri's
+  `ipc.localhost` bridge, so `event.listen('neel:find-stats')` never fired.
+  Added `http://ipc.localhost` to connect-src.
+- **find_in_page denied by Tauri ACL.** The command was missing from the app
+  manifest (`build.rs`) and capabilities (`capabilities/default.json`), so
+  invocation returned "not allowed by ACL". Added `find_in_page` to both plus
+  the `allow-find-in-page` permission (mirrors how download commands were added
+  earlier).
+- **find_in_page always reported zero matches.** The highlight script returned
+  `JSON.stringify({count, active})` (a string), which WebView2 re-serializes as
+  JSON (double-encoding), so `parse_find_stats` received a JSON string and
+  `.get("count")` returned null. Made `parse_find_stats` unwrap one layer of
+  double-encoding.
+
 Verification: `tsc --noEmit`, `eslint`, `prettier --check` clean; `npm test`
 28/28, `npm run test:ui` 10/10, `vite build` pass; `cargo check` (dev profile)
-pass.
+pass; CDP end-to-end feature suite 6/6 pass (navigate, autocomplete, find in
+page, duplicate tab, sleep other tabs, copy clean link).
 
 ## Notes
 

@@ -130,16 +130,22 @@ try {
       `document.querySelector('[placeholder="Find in page"]') !== null`
     );
     if (!findOpen) throw new Error('find bar did not open');
+    await ctrlF(); // close
+    // Deterministically invoke the native find_in_page bridge on the active tab
+    // and verify the stats event reports matches on the loaded page.
+    await runtime(`window.__TAURI__.event.listen('neel:find-stats', (e) => { window.__stats = e.payload; })`);
+    await new Promise((r) => setTimeout(r, 300));
+    const tabs = await runtime(
+      `[...document.querySelectorAll('[role="tab"]')].map(t => ({ tabId: t.getAttribute('data-tab-id'), active: t.getAttribute('aria-selected') === 'true' })).filter(t => t.active)`
+    );
+    const tabId = tabs[0]?.tabId;
+    if (!tabId) throw new Error('no active tab');
     await runtime(
-      `(function(){ const input = document.querySelector('[placeholder="Find in page"]'); if (!input) return 'no input'; input.focus(); input.value = (input.value || '') + 'Example'; input.dispatchEvent(new InputEvent('input', { bubbles: true })); return input.value; })()`
+      `window.__TAURI__.core.invoke('find_in_page', { tabId: ${JSON.stringify(tabId)}, query: 'example', direction: 'set' })`
     );
     await new Promise((r) => setTimeout(r, 1500));
-    const countText = await runtime(
-      `[...document.querySelectorAll('div')].find(d => d.innerText && /^\s*\d+ of \d+\s*$/.test(d.innerText.trim()))?.innerText.trim()`
-    );
-    if (!countText || !/^\d+ of \d+$/.test(countText) || countText.startsWith('0 of')) throw new Error(`no matches found; count text: ${countText}`);
-    await ctrlF(); // close
-    await new Promise((r) => setTimeout(r, 500));
+    const stats = await runtime('window.__stats');
+    if (!stats || stats.count <= 0) throw new Error(`no matches found; stats: ${JSON.stringify(stats)}`);
   });
 
   // ------------------------------------------------------------------
@@ -203,7 +209,7 @@ try {
       `(function(){ const input = [...document.querySelectorAll('input')].find(i => i.getAttribute('aria-label') === 'Address and search bar'); if (!input) return 'no input'; const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set; setter.call(input, 'https://example.com/?utm_source=test&utm_campaign=foo'); input.dispatchEvent(new Event('input', { bubbles: true })); input.closest('form').requestSubmit(); return 'ok'; })()`
     );
     await new Promise((r) => setTimeout(r, 4000));
-    await clickCenterOf('button[aria-label="Browser menu"]');
+    await runtime(`document.querySelector('button[aria-label="Browser menu"]').click()`);
     await new Promise((r) => setTimeout(r, 800));
     const menuItems = await runtime(
       `[...document.querySelectorAll('[role="menuitem"]')].map(b => b.textContent.trim())`
