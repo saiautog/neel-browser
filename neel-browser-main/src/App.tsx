@@ -1866,6 +1866,8 @@ export default function App() {
           onSavePassword={handleSavePassword}
           onGeneratePassword={handleGeneratePassword}
           onToggleForceDarkMode={handleToggleForceDarkMode}
+          onOpenCollections={() => setCollectionsOpen(true)}
+          onOpenNotes={() => setNotesOpen(true)}
         />
 
         {activePopover === 'shield' && (

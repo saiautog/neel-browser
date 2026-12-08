@@ -13,6 +13,7 @@ import {
   Download,
   EyeOff,
   Key,
+  Layers,
   Link2Off,
   Undo2,
   Feather,
@@ -30,6 +31,7 @@ import {
   ShieldAlert,
   ShieldOff,
   Star,
+  StickyNote,
   Sun,
   Volume2,
   VolumeX,
@@ -95,6 +97,8 @@ interface CommandBarProps {
   onOpenReadingList: () => void;
   onAddToReadingList: () => void;
   onSavePageAsHtml: () => void;
+  onOpenCollections: () => void;
+  onOpenNotes: () => void;
   onTogglePictureInPicture: () => void;
   onToggleSidebar: () => void;
   onSavePassword: () => void;
@@ -228,6 +232,8 @@ export function CommandBar({
   onSavePassword,
   onGeneratePassword,
   onToggleForceDarkMode,
+  onOpenCollections,
+  onOpenNotes,
 }: CommandBarProps) {
   const [addressDraft, setAddressDraft] = useState('');
   const [focused, setFocused] = useState(false);
@@ -917,6 +923,33 @@ export function CommandBar({
                 <span>Force dark mode</span>
               </button>
             )}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onOpenCollections();
+                onSetActivePopover('none');
+              }}
+              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Layers className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+              <span>Collections</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onOpenNotes();
+                onSetActivePopover('none');
+              }}
+              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <StickyNote className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+              <span>Notes</span>
+            </button>
 
             <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
 
