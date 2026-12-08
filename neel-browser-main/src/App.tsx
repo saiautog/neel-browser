@@ -802,6 +802,30 @@ export default function App() {
     [flashNotice],
   );
 
+  const handleSavePageAsHtml = useCallback(() => {
+    const target = activeTabRef.current;
+    if (isInternalUrl(target.url)) {
+      flashNotice('Cannot save internal pages.');
+      return;
+    }
+    const html = target.browseData?.sanitizedHtml;
+    if (!html) {
+      flashNotice('No page content to save.');
+      return;
+    }
+    const title = (target.title || 'page').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${title}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    flashNotice('Page saved as HTML');
+  }, [flashNotice]);
+
   const handleSleepOtherTabs = useCallback(
     (tabId: string) => {
       const now = Date.now();
@@ -1609,6 +1633,7 @@ export default function App() {
           onToggleTabSwitcher={handleToggleTabSwitcher}
           onOpenReadingList={() => setReadingListOpen(true)}
           onAddToReadingList={handleAddToReadingList}
+          onSavePageAsHtml={handleSavePageAsHtml}
         />
 
         {activePopover === 'shield' && (

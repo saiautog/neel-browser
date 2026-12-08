@@ -91,6 +91,7 @@ interface CommandBarProps {
   onToggleTabSwitcher: () => void;
   onOpenReadingList: () => void;
   onAddToReadingList: () => void;
+  onSavePageAsHtml: () => void;
 }
 
 const SUGGESTION_LIMIT = 6;
@@ -213,6 +214,7 @@ export function CommandBar({
   onToggleTabSwitcher,
   onOpenReadingList,
   onAddToReadingList,
+  onSavePageAsHtml,
 }: CommandBarProps) {
   const [addressDraft, setAddressDraft] = useState('');
   const [focused, setFocused] = useState(false);
@@ -812,6 +814,22 @@ export function CommandBar({
               <Clock className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
               <span>Add to reading list</span>
             </button>
+
+            {isWeb && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onSavePageAsHtml();
+                  onSetActivePopover('none');
+                }}
+                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <Download className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                <span>Save page as HTML</span>
+              </button>
+            )}
 
             <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
 

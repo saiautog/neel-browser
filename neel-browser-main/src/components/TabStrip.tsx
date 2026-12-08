@@ -21,6 +21,7 @@ import { isInternalUrl } from '../utils/browserHelpers';
 import { toggleNativeWindowMaximize } from '../utils/tauriBridge';
 import { WorkspaceIcon } from './WorkspacePopover';
 import { WindowControls } from './WindowControls';
+import { TabHoverPreview } from './TabHoverPreview';
 
 interface TabStripProps {
   position: TabPosition;
@@ -78,6 +79,9 @@ export function TabStrip({
   minTabWidthPx,
 }: TabStripProps) {
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
+  const [hoveredTab, setHoveredTab] = useState<{ tabId: string; x: number; y: number } | null>(
+    null,
+  );
   const menuRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [scrollState, setScrollState] = useState({ left: false, right: false });
@@ -389,6 +393,17 @@ export function TabStrip({
         aria-selected={isActive}
         tabIndex={0}
         onClick={() => onSelectTab(tab.id)}
+        onMouseEnter={(e) => {
+          setHoveredTab({ tabId: tab.id, x: e.clientX, y: e.clientY });
+        }}
+        onMouseLeave={() => {
+          setHoveredTab(null);
+        }}
+        onMouseMove={(e) => {
+          if (hoveredTab?.tabId === tab.id) {
+            setHoveredTab({ tabId: tab.id, x: e.clientX, y: e.clientY });
+          }
+        }}
         onContextMenu={(e) => openTabContextMenu(e, tab.id)}
         onAuxClick={(e) => {
           if (e.button === 1 && !tab.isPinned) {
@@ -740,6 +755,14 @@ export function TabStrip({
         </div>
 
         {contextMenuNode}
+        {hoveredTab && (
+          <TabHoverPreview
+            tab={tabs.find((t) => t.id === hoveredTab.tabId)!}
+            x={hoveredTab.x}
+            y={hoveredTab.y}
+            visible={true}
+          />
+        )}
       </aside>
     );
   }
@@ -787,6 +810,14 @@ export function TabStrip({
       )}
 
       {contextMenuNode}
+      {hoveredTab && (
+        <TabHoverPreview
+          tab={tabs.find((t) => t.id === hoveredTab.tabId)!}
+          x={hoveredTab.x}
+          y={hoveredTab.y}
+          visible={true}
+        />
+      )}
     </div>
   );
 }
