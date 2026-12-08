@@ -1,7 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { useRef, useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ActivePopover } from '../../src/components/CommandBar';
+import { STORAGE_KEYS, useBrowserStorage } from '../../src/hooks/useBrowserStorage';
 import { useSplitView } from '../../src/hooks/useSplitView';
 import { useStatusNotice } from '../../src/hooks/useStatusNotice';
 import { useTabZoom } from '../../src/hooks/useTabZoom';
@@ -9,6 +10,7 @@ import { useWorkspaces } from '../../src/hooks/useWorkspaces';
 import type { BrowserTab, BrowserWorkspace } from '../../src/types/browser';
 import {
   createBrowserTab,
+  DEFAULT_SETTINGS,
   DEFAULT_WORKSPACE_ID,
   DEFAULT_WORKSPACES,
 } from '../../src/utils/browserHelpers';
@@ -211,5 +213,45 @@ describe('useSplitView', () => {
     act(() => result.current.split.handleOpenTabInSplit(otherId));
     expect(result.current.split.activeSplitPair).not.toBeNull();
     expect(result.current.split.activeSplitPair?.includes(otherId)).toBe(true);
+  });
+});
+
+describe('useBrowserStorage burn', () => {
+  beforeAll(() => {
+    // jsdom has no matchMedia; the hook's theme effect needs it on mount.
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    });
+  });
+
+  it('wipes every registered storage key and restores defaults', () => {
+    // Seed every key so the hook's initial state reads persisted junk.
+    for (const key of Object.values(STORAGE_KEYS)) {
+      window.localStorage.setItem(key, '[{"seeded":true}]');
+    }
+    expect(window.localStorage.length).toBeGreaterThan(0);
+
+    const { result } = renderHook(() => useBrowserStorage());
+    expect(result.current.bookmarks).toEqual([{ seeded: true }]);
+
+    act(() => result.current.resetStorageOnBurn());
+
+    for (const key of Object.values(STORAGE_KEYS)) {
+      expect(window.localStorage.getItem(key)).toBeNull();
+    }
+    expect(result.current.bookmarks).toEqual([]);
+    expect(result.current.history).toEqual([]);
+    expect(result.current.passwords).toEqual([]);
+    expect(result.current.downloads).toEqual([]);
+    expect(result.current.workspaces.map((w) => w.id)).toEqual(
+      expect.arrayContaining([DEFAULT_WORKSPACE_ID]),
+    );
+    expect(result.current.settings.theme).toBe(DEFAULT_SETTINGS.theme);
   });
 });

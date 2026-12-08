@@ -18,21 +18,46 @@ import type {
 } from '../types/browser';
 import { DEFAULT_SETTINGS, DEFAULT_WORKSPACES, isInternalUrl } from '../utils/browserHelpers';
 
-const STORAGE_KEYS = {
-  SETTINGS: 'neel.settings.v1',
-  BOOKMARKS: 'neel.bookmarks.v1',
-  HISTORY: 'neel.history.v1',
-  WORKSPACES: 'neel.workspaces.v1',
-  DOWNLOADS: 'neel.downloads.v1',
-  READING_LIST: 'neel.reading.v1',
-  CONTAINERS: 'neel.containers.v1',
-  TAB_GROUPS: 'neel.tabgroups.v1',
-  PASSWORDS: 'neel.passwords.v1',
-  SPEED_DIAL: 'neel.speeddial.v1',
-  BROWSER_SESSIONS: 'neel.sessions.v1',
-  READING_PROGRESS: 'neel.readingprogress.v1',
-  COLLECTION_ITEMS: 'neel.collections.v1',
-  NOTE_ITEMS: 'neel.notes.v1',
+/**
+ * Every persisted storage slot, in one ordered list. STORAGE_KEYS is typed
+ * against it (Record<StorageSlot, string>), so adding a slot without a key —
+ * or a key without a slot — is a compile error, and Session Burn wipes exactly
+ * `Object.values(STORAGE_KEYS)`. A new slot can no longer be missed by burn.
+ */
+export const STORAGE_SLOTS = [
+  'settings',
+  'bookmarks',
+  'history',
+  'workspaces',
+  'downloads',
+  'readingList',
+  'containers',
+  'tabGroups',
+  'passwords',
+  'speedDial',
+  'browserSessions',
+  'readingProgress',
+  'collectionItems',
+  'noteItems',
+] as const;
+
+export type StorageSlot = (typeof STORAGE_SLOTS)[number];
+
+export const STORAGE_KEYS: Record<StorageSlot, string> = {
+  settings: 'neel.settings.v1',
+  bookmarks: 'neel.bookmarks.v1',
+  history: 'neel.history.v1',
+  workspaces: 'neel.workspaces.v1',
+  downloads: 'neel.downloads.v1',
+  readingList: 'neel.reading.v1',
+  containers: 'neel.containers.v1',
+  tabGroups: 'neel.tabgroups.v1',
+  passwords: 'neel.passwords.v1',
+  speedDial: 'neel.speeddial.v1',
+  browserSessions: 'neel.sessions.v1',
+  readingProgress: 'neel.readingprogress.v1',
+  collectionItems: 'neel.collections.v1',
+  noteItems: 'neel.notes.v1',
 };
 
 const DEFAULT_CONTAINERS: BrowserContainer[] = [
@@ -67,64 +92,51 @@ function loadArrayStorage<T>(key: string, fallback: T[]): T[] {
 
 export function useBrowserStorage() {
   const [workspaces, setWorkspaces] = useState<BrowserWorkspace[]>(() =>
-    loadArrayStorage<BrowserWorkspace>(STORAGE_KEYS.WORKSPACES, DEFAULT_WORKSPACES),
+    loadArrayStorage<BrowserWorkspace>(STORAGE_KEYS.workspaces, DEFAULT_WORKSPACES),
   );
   const [settings, setSettings] = useState<BrowserSettings>(() =>
-    loadJsonStorage<BrowserSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS),
+    loadJsonStorage<BrowserSettings>(STORAGE_KEYS.settings, DEFAULT_SETTINGS),
   );
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() =>
-    loadArrayStorage<BookmarkItem>(STORAGE_KEYS.BOOKMARKS, []),
+    loadArrayStorage<BookmarkItem>(STORAGE_KEYS.bookmarks, []),
   );
   const [history, setHistory] = useState<HistoryRecord[]>(() =>
-    loadArrayStorage<HistoryRecord>(STORAGE_KEYS.HISTORY, []),
+    loadArrayStorage<HistoryRecord>(STORAGE_KEYS.history, []),
   );
   const [downloads, setDownloads] = useState<DownloadItem[]>(() =>
-    loadArrayStorage<DownloadItem>(STORAGE_KEYS.DOWNLOADS, []),
+    loadArrayStorage<DownloadItem>(STORAGE_KEYS.downloads, []),
   );
   const [readingList, setReadingList] = useState<ReadingListItem[]>(() =>
-    loadArrayStorage<ReadingListItem>(STORAGE_KEYS.READING_LIST, []),
+    loadArrayStorage<ReadingListItem>(STORAGE_KEYS.readingList, []),
   );
   const [containers, setContainers] = useState<BrowserContainer[]>(() =>
-    loadArrayStorage<BrowserContainer>(STORAGE_KEYS.CONTAINERS, DEFAULT_CONTAINERS),
+    loadArrayStorage<BrowserContainer>(STORAGE_KEYS.containers, DEFAULT_CONTAINERS),
   );
   const [tabGroups, setTabGroups] = useState<TabGroup[]>(() =>
-    loadArrayStorage<TabGroup>(STORAGE_KEYS.TAB_GROUPS, DEFAULT_TAB_GROUPS),
+    loadArrayStorage<TabGroup>(STORAGE_KEYS.tabGroups, DEFAULT_TAB_GROUPS),
   );
   const [passwords, setPasswords] = useState<SavedPassword[]>(() =>
-    loadArrayStorage<SavedPassword>(STORAGE_KEYS.PASSWORDS, []),
+    loadArrayStorage<SavedPassword>(STORAGE_KEYS.passwords, []),
   );
   const [speedDial, setSpeedDial] = useState<SpeedDialItem[]>(() =>
-    loadArrayStorage<SpeedDialItem>(STORAGE_KEYS.SPEED_DIAL, []),
+    loadArrayStorage<SpeedDialItem>(STORAGE_KEYS.speedDial, []),
   );
   const [browserSessions, setBrowserSessions] = useState<BrowserSession[]>(() =>
-    loadArrayStorage<BrowserSession>(STORAGE_KEYS.BROWSER_SESSIONS, []),
+    loadArrayStorage<BrowserSession>(STORAGE_KEYS.browserSessions, []),
   );
   const [readingProgress, setReadingProgress] = useState<ReadingProgress[]>(() =>
-    loadArrayStorage<ReadingProgress>(STORAGE_KEYS.READING_PROGRESS, []),
+    loadArrayStorage<ReadingProgress>(STORAGE_KEYS.readingProgress, []),
   );
   const [collectionItems, setCollectionItems] = useState<CollectionItem[]>(() =>
-    loadArrayStorage<CollectionItem>(STORAGE_KEYS.COLLECTION_ITEMS, []),
+    loadArrayStorage<CollectionItem>(STORAGE_KEYS.collectionItems, []),
   );
   const [noteItems, setNoteItems] = useState<NoteItem[]>(() =>
-    loadArrayStorage<NoteItem>(STORAGE_KEYS.NOTE_ITEMS, []),
+    loadArrayStorage<NoteItem>(STORAGE_KEYS.noteItems, []),
   );
 
-  const skipPersistRef = useRef({
-    settings: false,
-    bookmarks: false,
-    history: false,
-    workspaces: false,
-    downloads: false,
-    readingList: false,
-    containers: false,
-    tabGroups: false,
-    passwords: false,
-    speedDial: false,
-    browserSessions: false,
-    readingProgress: false,
-    collectionItems: false,
-    noteItems: false,
-  });
+  const skipPersistRef = useRef<Record<StorageSlot, boolean>>(
+    Object.fromEntries(STORAGE_SLOTS.map((slot) => [slot, false])) as Record<StorageSlot, boolean>,
+  );
 
   useEffect(() => {
     if (skipPersistRef.current.settings) {
@@ -132,7 +144,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+      window.localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
     } catch {
       // ignore quota errors
     }
@@ -144,7 +156,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.BOOKMARKS, JSON.stringify(bookmarks));
+      window.localStorage.setItem(STORAGE_KEYS.bookmarks, JSON.stringify(bookmarks));
     } catch {
       // ignore
     }
@@ -156,7 +168,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(history.slice(0, 300)));
+      window.localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(history.slice(0, 300)));
     } catch {
       // ignore
     }
@@ -168,7 +180,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.WORKSPACES, JSON.stringify(workspaces));
+      window.localStorage.setItem(STORAGE_KEYS.workspaces, JSON.stringify(workspaces));
     } catch {
       // ignore
     }
@@ -186,7 +198,7 @@ export function useBrowserStorage() {
         .map((item) =>
           item.path && item.path.startsWith('blob:') ? { ...item, path: null } : item,
         );
-      window.localStorage.setItem(STORAGE_KEYS.DOWNLOADS, JSON.stringify(persisted));
+      window.localStorage.setItem(STORAGE_KEYS.downloads, JSON.stringify(persisted));
     } catch {
       // ignore
     }
@@ -198,7 +210,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.READING_LIST, JSON.stringify(readingList));
+      window.localStorage.setItem(STORAGE_KEYS.readingList, JSON.stringify(readingList));
     } catch {
       // ignore
     }
@@ -210,7 +222,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.CONTAINERS, JSON.stringify(containers));
+      window.localStorage.setItem(STORAGE_KEYS.containers, JSON.stringify(containers));
     } catch {
       // ignore
     }
@@ -222,7 +234,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.TAB_GROUPS, JSON.stringify(tabGroups));
+      window.localStorage.setItem(STORAGE_KEYS.tabGroups, JSON.stringify(tabGroups));
     } catch {
       // ignore
     }
@@ -234,7 +246,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.PASSWORDS, JSON.stringify(passwords));
+      window.localStorage.setItem(STORAGE_KEYS.passwords, JSON.stringify(passwords));
     } catch {
       // ignore
     }
@@ -246,7 +258,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.SPEED_DIAL, JSON.stringify(speedDial));
+      window.localStorage.setItem(STORAGE_KEYS.speedDial, JSON.stringify(speedDial));
     } catch {
       // ignore
     }
@@ -259,7 +271,7 @@ export function useBrowserStorage() {
     }
     try {
       window.localStorage.setItem(
-        STORAGE_KEYS.BROWSER_SESSIONS,
+        STORAGE_KEYS.browserSessions,
         JSON.stringify(browserSessions.slice(0, 50)),
       );
     } catch {
@@ -274,7 +286,7 @@ export function useBrowserStorage() {
     }
     try {
       window.localStorage.setItem(
-        STORAGE_KEYS.READING_PROGRESS,
+        STORAGE_KEYS.readingProgress,
         JSON.stringify(readingProgress.slice(0, 500)),
       );
     } catch {
@@ -288,7 +300,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.COLLECTION_ITEMS, JSON.stringify(collectionItems));
+      window.localStorage.setItem(STORAGE_KEYS.collectionItems, JSON.stringify(collectionItems));
     } catch {
       // ignore
     }
@@ -300,7 +312,7 @@ export function useBrowserStorage() {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEYS.NOTE_ITEMS, JSON.stringify(noteItems));
+      window.localStorage.setItem(STORAGE_KEYS.noteItems, JSON.stringify(noteItems));
     } catch {
       // ignore
     }
@@ -582,38 +594,16 @@ export function useBrowserStorage() {
   );
 
   const resetStorageOnBurn = useCallback(() => {
-    skipPersistRef.current = {
-      settings: true,
-      bookmarks: true,
-      history: true,
-      workspaces: true,
-      downloads: true,
-      readingList: true,
-      containers: true,
-      tabGroups: true,
-      passwords: true,
-      speedDial: true,
-      browserSessions: true,
-      readingProgress: true,
-      collectionItems: true,
-      noteItems: true,
-    };
+    skipPersistRef.current = Object.fromEntries(
+      STORAGE_SLOTS.map((slot) => [slot, true]),
+    ) as Record<StorageSlot, boolean>;
 
     try {
-      window.localStorage.removeItem(STORAGE_KEYS.SETTINGS);
-      window.localStorage.removeItem(STORAGE_KEYS.BOOKMARKS);
-      window.localStorage.removeItem(STORAGE_KEYS.HISTORY);
-      window.localStorage.removeItem(STORAGE_KEYS.WORKSPACES);
-      window.localStorage.removeItem(STORAGE_KEYS.DOWNLOADS);
-      window.localStorage.removeItem(STORAGE_KEYS.READING_LIST);
-      window.localStorage.removeItem(STORAGE_KEYS.CONTAINERS);
-      window.localStorage.removeItem(STORAGE_KEYS.TAB_GROUPS);
-      window.localStorage.removeItem(STORAGE_KEYS.PASSWORDS);
-      window.localStorage.removeItem(STORAGE_KEYS.SPEED_DIAL);
-      window.localStorage.removeItem(STORAGE_KEYS.BROWSER_SESSIONS);
-      window.localStorage.removeItem(STORAGE_KEYS.READING_PROGRESS);
-      window.localStorage.removeItem(STORAGE_KEYS.COLLECTION_ITEMS);
-      window.localStorage.removeItem(STORAGE_KEYS.NOTE_ITEMS);
+      // Wipe every registered key; derived from STORAGE_KEYS so a new slot is
+      // never forgotten here (parity is compile-checked via Record<StorageSlot>).
+      for (const key of Object.values(STORAGE_KEYS)) {
+        window.localStorage.removeItem(key);
+      }
       window.sessionStorage.clear();
       if ('caches' in window) {
         void window.caches
