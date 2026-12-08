@@ -243,11 +243,13 @@ page, duplicate tab, sleep other tabs, copy clean link).
 
 - Native downloads use a Rust HTTP client (ureq) so they can report progress and
   pause/resume; WebView2's own download is cancelled for http/https. The client
-  forwards the page Referer and a browser User-Agent but not the WebView cookie
-  jar, so downloads that require an authenticated session may fail in native
-  mode (public files and signed URLs work).
+  forwards the page Referer and a browser User-Agent, and (since 2026-12-05, see
+  "Follow-up: no-caveats pass" above) also the WebView cookie jar for the
+  requesting tab, so downloads from logged-in sessions work in native mode.
 - `PUBLISHING.md` targets `github.com/saiautog/neel-browser` and requires explicit
   approval before any push/tag/release. No remote was configured here.
 - `npm run dev` file-watcher logs EBUSY noise while `cargo build` writes into
   `native-desktop/src-tauri/target/` — cosmetic only; `target/` is gitignored.
-- Do not edit the three sibling folders; treat them as frozen reference builds.
+- The three sibling reference builds (kilo/antigravity/opencode) were kept as
+  frozen references at merge time and have since been removed; this folder
+  (`ashared-neel-browser`) is the only build and the single source of truth.
