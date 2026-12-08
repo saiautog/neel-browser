@@ -105,8 +105,26 @@ function buildBridgeScript(nonce: string, token: string, baseHref: string): stri
       handleFind(String(data.query || ''), String(data.direction || 'set'));
     } else if (data.type === 'neel:scroll-to-text') {
       handleScrollToText(String(data.text || ''));
+    } else if (data.type === 'neel:picture-in-picture') {
+      handlePictureInPicture();
     }
   });
+
+  function handlePictureInPicture() {
+    try {
+      var video = document.querySelector('video');
+      if (!video) return;
+      if (video.requestPictureInPicture) {
+        if (document.pictureInPictureElement === video) {
+          video.exitPictureInPicture();
+        } else {
+          video.requestPictureInPicture();
+        }
+      }
+    } catch (_err) {
+      // Ignore PiP errors
+    }
+  }
 
   function handleScrollToText(text) {
     if (!text) return;

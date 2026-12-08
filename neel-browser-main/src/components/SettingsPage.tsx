@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
+  Copy,
   Download,
   HardDriveDownload,
   Loader2,
@@ -17,6 +18,7 @@ import {
   Shield,
   SlidersHorizontal,
   Sun,
+  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -24,6 +26,7 @@ import type {
   SearchEngineId,
   TabPosition,
   ThemePreference,
+  SavedPassword,
 } from '../types/browser';
 import { HALO_COLOR_OPTIONS, MIN_TAB_WIDTH_RANGE, SEARCH_ENGINES } from '../utils/browserHelpers';
 import {
@@ -40,6 +43,9 @@ interface SettingsPageProps {
   settings: BrowserSettings;
   onUpdateSettings: (patch: Partial<BrowserSettings>) => void;
   onRemoveDisabledHost: (hostname: string) => void;
+  passwords: SavedPassword[];
+  onAddPassword: (password: Omit<SavedPassword, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onRemovePassword: (id: string) => void;
 }
 
 type SettingsSectionId = 'appearance' | 'privacy' | 'search-memory' | 'downloads' | 'desktop';
@@ -142,6 +148,9 @@ export function SettingsPage({
   settings,
   onUpdateSettings,
   onRemoveDisabledHost,
+  passwords,
+  onAddPassword,
+  onRemovePassword,
 }: SettingsPageProps) {
   const [activeSection, setActiveSection] = useState<SettingsSectionId>('appearance');
   const [updateChecking, setUpdateChecking] = useState(false);
@@ -154,6 +163,9 @@ export function SettingsPage({
   const searchMemoryRef = useRef<HTMLElement | null>(null);
   const downloadsRef = useRef<HTMLElement | null>(null);
   const desktopRef = useRef<HTMLElement | null>(null);
+  const [newPasswordHost, setNewPasswordHost] = useState('');
+  const [newPasswordUser, setNewPasswordUser] = useState('');
+  const [newPasswordPass, setNewPasswordPass] = useState('');
 
   const jumpToSection = (sectionId: SettingsSectionId) => {
     setActiveSection(sectionId);
@@ -873,6 +885,127 @@ export function SettingsPage({
                     )}
                   </div>
                 </div>
+              </div>
+            </section>
+
+            {/* Section: Passwords */}
+            <section
+              ref={desktopRef}
+              onMouseEnter={() => setActiveSection('desktop')}
+              className="space-y-3.5 scroll-mt-8"
+            >
+              <div>
+                <h2
+                  className="font-display font-semibold text-base tracking-tight"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Passwords
+                </h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Saved login credentials. Passwords are stored locally in browser storage.
+                </p>
+              </div>
+              <div
+                className="rounded-xl border divide-y"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="p-4 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input
+                      type="text"
+                      value={newPasswordHost}
+                      onChange={(e) => setNewPasswordHost(e.target.value)}
+                      placeholder="Host (e.g. example.com)"
+                      className="px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                    />
+                    <input
+                      type="text"
+                      value={newPasswordUser}
+                      onChange={(e) => setNewPasswordUser(e.target.value)}
+                      placeholder="Username"
+                      className="px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                    />
+                    <input
+                      type="password"
+                      value={newPasswordPass}
+                      onChange={(e) => setNewPasswordPass(e.target.value)}
+                      placeholder="Password"
+                      className="px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newPasswordHost || !newPasswordUser || !newPasswordPass) return;
+                      onAddPassword({
+                        host: newPasswordHost,
+                        username: newPasswordUser,
+                        password: newPasswordPass,
+                      });
+                      setNewPasswordHost('');
+                      setNewPasswordUser('');
+                      setNewPasswordPass('');
+                    }}
+                    className="w-full px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--accent)] text-[var(--accent-fg)] cursor-pointer"
+                  >
+                    Save password
+                  </button>
+                </div>
+                {passwords.length > 0 && (
+                  <div className="mt-4 space-y-1">
+                    {passwords.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between p-2 rounded-md hover:bg-[var(--bg-surface-hover)]"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <span
+                            className="text-sm font-medium truncate block"
+                            style={{ color: 'var(--text-primary)' }}
+                            title={p.host}
+                          >
+                            {p.host}
+                          </span>
+                          <span
+                            className="text-[10px] truncate block font-mono-tabular"
+                            style={{ color: 'var(--text-muted)' }}
+                            title={p.username}
+                          >
+                            {p.username}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(p.password);
+                            }}
+                            className="w-6 h-6 rounded flex items-center justify-center hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                            style={{ color: 'var(--text-primary)' }}
+                            title="Copy password"
+                          >
+                            <Copy className="w-2.5 h-2.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRemovePassword(p.id)}
+                            className="w-6 h-6 rounded flex items-center justify-center hover:bg-[var(--danger-soft)] cursor-pointer"
+                            style={{ color: 'var(--danger)' }}
+                            title="Remove"
+                          >
+                            <Trash2 className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
           </div>

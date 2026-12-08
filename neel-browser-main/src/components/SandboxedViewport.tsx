@@ -27,6 +27,8 @@ export interface SandboxedViewportHandle {
   iframe: HTMLIFrameElement | null;
   /** Find in the sanitized page (query + direction). */
   find: (query: string, direction: 'set' | 'next' | 'prev' | 'clear') => void;
+  /** Toggle Picture-in-Picture on the page video. */
+  togglePictureInPicture: () => void;
 }
 
 const SandboxedViewportInner = forwardRef<SandboxedViewportHandle, SandboxedViewportProps>(
@@ -81,13 +83,28 @@ const SandboxedViewportInner = forwardRef<SandboxedViewportHandle, SandboxedView
       }
     }, [bridgeToken, textFragment]);
 
+    const postPictureInPicture = useCallback(() => {
+      try {
+        iframeRef.current?.contentWindow?.postMessage(
+          {
+            type: 'neel:picture-in-picture',
+            token: bridgeToken,
+          },
+          '*',
+        );
+      } catch {
+        // Ignore frame not ready
+      }
+    }, [bridgeToken]);
+
     useImperativeHandle(
       ref,
       () => ({
         iframe: iframeRef.current,
         find: postFind,
+        togglePictureInPicture: postPictureInPicture,
       }),
-      [iframeRef, postFind],
+      [iframeRef, postFind, postPictureInPicture],
     );
 
     const pushMuteState = useCallback(
@@ -112,16 +129,6 @@ const SandboxedViewportInner = forwardRef<SandboxedViewportHandle, SandboxedView
       pushMuteState(isMuted);
       postScrollToText();
     }, [isMuted, pushMuteState, postScrollToText]);
-
-    // Expose find imperatively when a callback isn't wired (e.g. direct ref use).
-    useImperativeHandle(
-      ref,
-      () => ({
-        iframe: iframeRef.current,
-        find: postFind,
-      }),
-      [iframeRef, postFind],
-    );
 
     useEffect(() => {
       const handleMessage = (event: MessageEvent) => {

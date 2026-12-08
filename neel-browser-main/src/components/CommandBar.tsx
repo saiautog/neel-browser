@@ -5,12 +5,14 @@ import {
   ArrowRight,
   Bookmark,
   BookOpen,
+  ChevronRight,
   Clock,
   Columns2,
   Calculator,
   Cpu,
   Download,
   EyeOff,
+  Key,
   Link2Off,
   Undo2,
   Feather,
@@ -20,6 +22,7 @@ import {
   Monitor,
   Moon,
   MoreVertical,
+  Maximize2,
   Plus,
   RotateCw,
   Settings,
@@ -92,6 +95,9 @@ interface CommandBarProps {
   onOpenReadingList: () => void;
   onAddToReadingList: () => void;
   onSavePageAsHtml: () => void;
+  onTogglePictureInPicture: () => void;
+  onToggleSidebar: () => void;
+  onSavePassword: () => void;
 }
 
 const SUGGESTION_LIMIT = 6;
@@ -215,6 +221,9 @@ export function CommandBar({
   onOpenReadingList,
   onAddToReadingList,
   onSavePageAsHtml,
+  onTogglePictureInPicture,
+  onToggleSidebar,
+  onSavePassword,
 }: CommandBarProps) {
   const [addressDraft, setAddressDraft] = useState('');
   const [focused, setFocused] = useState(false);
@@ -638,6 +647,18 @@ export function CommandBar({
         )}
       </button>
 
+      {/* Sidebar Quick Access */}
+      <button
+        type="button"
+        onClick={onToggleSidebar}
+        title="Quick Access (bookmarks, history, downloads)"
+        aria-label="Open Quick Access sidebar"
+        className="flex items-center justify-center w-8 h-8 rounded-md transition-colors hover:bg-[var(--bg-surface-hover)] cursor-pointer shrink-0"
+        style={{ color: 'var(--text-secondary)' }}
+      >
+        <ChevronRight className="w-4 h-4" />
+      </button>
+
       {/* ⋮ Browser Menu */}
       <div className="relative shrink-0">
         <button
@@ -828,6 +849,38 @@ export function CommandBar({
               >
                 <Download className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
                 <span>Save page as HTML</span>
+              </button>
+            )}
+
+            {isWeb && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onTogglePictureInPicture();
+                  onSetActivePopover('none');
+                }}
+                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <Maximize2 className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                <span>Picture-in-Picture</span>
+              </button>
+            )}
+
+            {isWeb && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onSavePassword();
+                  onSetActivePopover('none');
+                }}
+                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <Key className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                <span>Save password</span>
               </button>
             )}
 

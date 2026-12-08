@@ -2,10 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   BookmarkItem,
   BrowserSettings,
+  BrowserContainer,
   BrowserWorkspace,
   DownloadItem,
   HistoryRecord,
   ReadingListItem,
+  SavedPassword,
+  SpeedDialItem,
+  TabGroup,
 } from '../types/browser';
 import { DEFAULT_SETTINGS, DEFAULT_WORKSPACES, isInternalUrl } from '../utils/browserHelpers';
 
@@ -16,7 +20,20 @@ const STORAGE_KEYS = {
   WORKSPACES: 'neel.workspaces.v1',
   DOWNLOADS: 'neel.downloads.v1',
   READING_LIST: 'neel.reading.v1',
+  CONTAINERS: 'neel.containers.v1',
+  TAB_GROUPS: 'neel.tabgroups.v1',
+  PASSWORDS: 'neel.passwords.v1',
+  SPEED_DIAL: 'neel.speeddial.v1',
 };
+
+const DEFAULT_CONTAINERS: BrowserContainer[] = [
+  { id: 'container-personal', name: 'Personal', color: '#3b82f6', icon: 'Home' },
+  { id: 'container-work', name: 'Work', color: '#ef4444', icon: 'Briefcase' },
+  { id: 'container-banking', name: 'Banking', color: '#10b981', icon: 'Shield' },
+  { id: 'container-shopping', name: 'Shopping', color: '#f59e0b', icon: 'ShoppingCart' },
+];
+
+const DEFAULT_TAB_GROUPS: TabGroup[] = [];
 
 function loadJsonStorage<T>(key: string, fallback: T): T {
   try {
@@ -58,6 +75,18 @@ export function useBrowserStorage() {
   const [readingList, setReadingList] = useState<ReadingListItem[]>(() =>
     loadArrayStorage<ReadingListItem>(STORAGE_KEYS.READING_LIST, []),
   );
+  const [containers, setContainers] = useState<BrowserContainer[]>(() =>
+    loadArrayStorage<BrowserContainer>(STORAGE_KEYS.CONTAINERS, DEFAULT_CONTAINERS),
+  );
+  const [tabGroups, setTabGroups] = useState<TabGroup[]>(() =>
+    loadArrayStorage<TabGroup>(STORAGE_KEYS.TAB_GROUPS, DEFAULT_TAB_GROUPS),
+  );
+  const [passwords, setPasswords] = useState<SavedPassword[]>(() =>
+    loadArrayStorage<SavedPassword>(STORAGE_KEYS.PASSWORDS, []),
+  );
+  const [speedDial, setSpeedDial] = useState<SpeedDialItem[]>(() =>
+    loadArrayStorage<SpeedDialItem>(STORAGE_KEYS.SPEED_DIAL, []),
+  );
 
   const skipPersistRef = useRef({
     settings: false,
@@ -66,6 +95,10 @@ export function useBrowserStorage() {
     workspaces: false,
     downloads: false,
     readingList: false,
+    containers: false,
+    tabGroups: false,
+    passwords: false,
+    speedDial: false,
   });
 
   useEffect(() => {
@@ -149,6 +182,54 @@ export function useBrowserStorage() {
   }, [readingList]);
 
   useEffect(() => {
+    if (skipPersistRef.current.containers) {
+      skipPersistRef.current.containers = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.CONTAINERS, JSON.stringify(containers));
+    } catch {
+      // ignore
+    }
+  }, [containers]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.tabGroups) {
+      skipPersistRef.current.tabGroups = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.TAB_GROUPS, JSON.stringify(tabGroups));
+    } catch {
+      // ignore
+    }
+  }, [tabGroups]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.passwords) {
+      skipPersistRef.current.passwords = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.PASSWORDS, JSON.stringify(passwords));
+    } catch {
+      // ignore
+    }
+  }, [passwords]);
+
+  useEffect(() => {
+    if (skipPersistRef.current.speedDial) {
+      skipPersistRef.current.speedDial = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.SPEED_DIAL, JSON.stringify(speedDial));
+    } catch {
+      // ignore
+    }
+  }, [speedDial]);
+
+  useEffect(() => {
     const root = document.documentElement;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -213,6 +294,122 @@ export function useBrowserStorage() {
     [setReadingList],
   );
 
+  // --- Containers ---
+  const addContainer = useCallback(
+    (container: Omit<BrowserContainer, 'id'>) => {
+      setContainers((prev) => [
+        ...prev,
+        { ...container, id: `cont-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` },
+      ]);
+    },
+    [setContainers],
+  );
+
+  const updateContainer = useCallback(
+    (id: string, patch: Partial<BrowserContainer>) => {
+      setContainers((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+    },
+    [setContainers],
+  );
+
+  const removeContainer = useCallback(
+    (id: string) => {
+      setContainers((prev) => prev.filter((c) => c.id !== id));
+    },
+    [setContainers],
+  );
+
+  // --- Tab Groups ---
+  const addTabGroup = useCallback(
+    (group: Omit<TabGroup, 'id'>) => {
+      setTabGroups((prev) => [
+        ...prev,
+        { ...group, id: `tg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` },
+      ]);
+    },
+    [setTabGroups],
+  );
+
+  const updateTabGroup = useCallback(
+    (id: string, patch: Partial<TabGroup>) => {
+      setTabGroups((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+    },
+    [setTabGroups],
+  );
+
+  const removeTabGroup = useCallback(
+    (id: string) => {
+      setTabGroups((prev) => prev.filter((g) => g.id !== id));
+      // Ungroup tabs that were in this group
+      // handled in App via updateTab; exposed here for symmetry
+      void id;
+    },
+    [setTabGroups],
+  );
+
+  // --- Passwords ---
+  const addPassword = useCallback(
+    (password: Omit<SavedPassword, 'id' | 'createdAt' | 'updatedAt'>) => {
+      const now = Date.now();
+      setPasswords((prev) => [
+        ...prev.filter((p) => p.host !== password.host || p.username !== password.username),
+        {
+          ...password,
+          id: `pwd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ]);
+    },
+    [setPasswords],
+  );
+
+  const removePassword = useCallback(
+    (id: string) => {
+      setPasswords((prev) => prev.filter((p) => p.id !== id));
+    },
+    [setPasswords],
+  );
+
+  const getPasswordsForHost = useCallback(
+    (host: string) => {
+      return passwords.filter((p) => p.host === host);
+    },
+    [passwords],
+  );
+
+  // --- Speed Dial ---
+  const addSpeedDialItem = useCallback(
+    (item: Omit<SpeedDialItem, 'id'>) => {
+      setSpeedDial((prev) => [
+        ...prev,
+        { ...item, id: `sd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` },
+      ]);
+    },
+    [setSpeedDial],
+  );
+
+  const updateSpeedDialItem = useCallback(
+    (id: string, patch: Partial<SpeedDialItem>) => {
+      setSpeedDial((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+    },
+    [setSpeedDial],
+  );
+
+  const removeSpeedDialItem = useCallback(
+    (id: string) => {
+      setSpeedDial((prev) => prev.filter((i) => i.id !== id));
+    },
+    [setSpeedDial],
+  );
+
+  const reorderSpeedDialItems = useCallback(
+    (items: SpeedDialItem[]) => {
+      setSpeedDial(items);
+    },
+    [setSpeedDial],
+  );
+
   const resetStorageOnBurn = useCallback(() => {
     skipPersistRef.current = {
       settings: true,
@@ -221,6 +418,10 @@ export function useBrowserStorage() {
       workspaces: true,
       downloads: true,
       readingList: true,
+      containers: true,
+      tabGroups: true,
+      passwords: true,
+      speedDial: true,
     };
 
     try {
@@ -230,6 +431,10 @@ export function useBrowserStorage() {
       window.localStorage.removeItem(STORAGE_KEYS.WORKSPACES);
       window.localStorage.removeItem(STORAGE_KEYS.DOWNLOADS);
       window.localStorage.removeItem(STORAGE_KEYS.READING_LIST);
+      window.localStorage.removeItem(STORAGE_KEYS.CONTAINERS);
+      window.localStorage.removeItem(STORAGE_KEYS.TAB_GROUPS);
+      window.localStorage.removeItem(STORAGE_KEYS.PASSWORDS);
+      window.localStorage.removeItem(STORAGE_KEYS.SPEED_DIAL);
       window.sessionStorage.clear();
       if ('caches' in window) {
         void window.caches
@@ -247,6 +452,10 @@ export function useBrowserStorage() {
     setHistory([]);
     setDownloads([]);
     setReadingList([]);
+    setContainers([...DEFAULT_CONTAINERS]);
+    setTabGroups([]);
+    setPasswords([]);
+    setSpeedDial([]);
   }, []);
 
   return {
@@ -265,6 +474,27 @@ export function useBrowserStorage() {
     addReadingListItem,
     removeReadingListItem,
     toggleReadingListItem,
+    containers,
+    setContainers,
+    addContainer,
+    updateContainer,
+    removeContainer,
+    tabGroups,
+    setTabGroups,
+    addTabGroup,
+    updateTabGroup,
+    removeTabGroup,
+    passwords,
+    setPasswords,
+    addPassword,
+    removePassword,
+    getPasswordsForHost,
+    speedDial,
+    setSpeedDial,
+    addSpeedDialItem,
+    updateSpeedDialItem,
+    removeSpeedDialItem,
+    reorderSpeedDialItems,
     recordHistory,
     resetStorageOnBurn,
   };

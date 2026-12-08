@@ -12,11 +12,18 @@ import {
   Pin,
   Play,
   Plus,
+  Tag,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
-import type { BrowserTab, BrowserWorkspace, TabPosition } from '../types/browser';
+import type {
+  BrowserTab,
+  BrowserWorkspace,
+  TabPosition,
+  TabGroup,
+  BrowserContainer,
+} from '../types/browser';
 import { isInternalUrl } from '../utils/browserHelpers';
 import { toggleNativeWindowMaximize } from '../utils/tauriBridge';
 import { WorkspaceIcon } from './WorkspacePopover';
@@ -46,6 +53,11 @@ interface TabStripProps {
   flashNotice: (message: string) => void;
   nativeMode: boolean;
   minTabWidthPx: number;
+  tabGroups: TabGroup[];
+  onAddTabToGroup: (tabId: string, groupId: string) => void;
+  onRemoveTabFromGroup: (tabId: string) => void;
+  containers: BrowserContainer[];
+  onSetTabContainer: (tabId: string, containerId: string | undefined) => void;
 }
 
 interface TabContextMenuState {
@@ -77,6 +89,11 @@ export function TabStrip({
   flashNotice,
   nativeMode,
   minTabWidthPx,
+  tabGroups,
+  onAddTabToGroup,
+  onRemoveTabFromGroup,
+  containers,
+  onSetTabContainer,
 }: TabStripProps) {
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
   const [hoveredTab, setHoveredTab] = useState<{ tabId: string; x: number; y: number } | null>(
@@ -453,6 +470,32 @@ export function TabStrip({
           />
         ) : null}
 
+        {/* Tab group color indicator */}
+        {tab.groupId && (
+          <span
+            className="w-2 h-2 rounded-full shrink-0"
+            style={{
+              backgroundColor:
+                tabGroups.find((g) => g.id === tab.groupId)?.color ?? 'var(--accent)',
+              boxShadow: '0 0 0 1px var(--border-subtle)',
+            }}
+            aria-label="Tab group"
+          />
+        )}
+
+        {/* Container color indicator */}
+        {tab.containerId && (
+          <span
+            className="w-2 h-2 rounded-full shrink-0 opacity-75"
+            style={{
+              backgroundColor:
+                containers.find((c) => c.id === tab.containerId)?.color ?? 'var(--text-muted)',
+              boxShadow: '0 0 0 1px var(--border-subtle)',
+            }}
+            aria-label="Container tab"
+          />
+        )}
+
         <span
           className={`text-[12.5px] truncate flex-1 ${
             isActive ? 'font-medium' : 'font-normal'
@@ -616,6 +659,79 @@ export function TabStrip({
         </button>
       )}
 
+      {/* Tab group management */}
+      {tabGroups.length > 0 && (
+        <>
+          {contextTab.groupId ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onRemoveTabFromGroup(contextTab.id);
+                setContextMenu(null);
+              }}
+              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <X className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+              <span>Remove from group</span>
+            </button>
+          ) : (
+            tabGroups.map((group) => (
+              <button
+                key={group.id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onAddTabToGroup(contextTab.id, group.id);
+                  setContextMenu(null);
+                }}
+                className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: group.color }}
+                />
+                <span>Add to "{group.name}"</span>
+              </button>
+            ))
+          )}
+        </>
+      )}
+
+      {/* Container selector */}
+      {containers.length > 0 && (
+        <>
+          <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+          <div
+            className="flex items-center gap-1.5 px-2.5 py-1 text-[10.5px] font-medium"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <Tag className="w-3 h-3" />
+            <span>Container</span>
+          </div>
+          {containers.map((container) => (
+            <button
+              key={container.id}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onSetTabContainer(contextTab.id, container.id);
+                setContextMenu(null);
+              }}
+              className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: container.color }}
+              />
+              <span>{container.name}</span>
+            </button>
+          ))}
+        </>
+      )}
       {!contextTab.isPinned && isInternalUrl(contextTab.url) === false && (
         <>
           <button

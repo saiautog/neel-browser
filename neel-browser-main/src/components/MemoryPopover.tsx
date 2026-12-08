@@ -37,6 +37,9 @@ export function MemoryPopover({
   const activeCount = tabs.filter((t) => !t.isSleeping).length;
   const sleepingCount = tabs.filter((t) => t.isSleeping).length;
   const totalRam = tabs.reduce((sum, tab) => sum + estimateTabRamMb(tab), 0);
+  const sleepingRam = tabs
+    .filter((t) => t.isSleeping)
+    .reduce((sum, tab) => sum + estimateTabRamMb(tab), 0);
   const chromiumBaselineMb = 310 + tabs.length * 95;
   const savedVsChromiumMb = Math.max(0, Math.round(chromiumBaselineMb - totalRam));
 
@@ -71,7 +74,18 @@ export function MemoryPopover({
           </h2>
           <div className="text-[11px] font-mono-tabular" style={{ color: 'var(--text-muted)' }}>
             {activeCount} active · {sleepingCount} sleeping · ~{totalRam.toFixed(1)} MB
-            <span style={{ color: 'var(--success)' }}> · ~{savedVsChromiumMb} MB saved</span>
+            <span style={{ color: 'var(--success)' }}>
+              {' '}
+              · ~{savedVsChromiumMb} MB saved vs Chromium
+            </span>
+            {sleepingCount > 0 && (
+              <>
+                &nbsp;·&nbsp;
+                <span style={{ color: 'var(--accent-text)' }}>
+                  ~{Math.round(sleepingRam)} MB freed by sleeping tabs
+                </span>
+              </>
+            )}
           </div>
         </div>
         <button

@@ -8,6 +8,7 @@ import { MemoryPopover } from './components/MemoryPopover';
 import { ShieldPopover } from './components/ShieldPopover';
 import { TabStrip } from './components/TabStrip';
 import { TabSwitcher } from './components/TabSwitcher';
+import { SidebarPanel } from './components/SidebarPanel';
 import { SearchSelectionMenu } from './components/SearchSelectionMenu';
 import { ReadingListPage } from './components/ReadingListPage';
 import { TabViewport } from './components/TabViewport';
@@ -101,6 +102,15 @@ export default function App() {
     addReadingListItem,
     removeReadingListItem,
     toggleReadingListItem,
+    tabGroups,
+    containers,
+    speedDial,
+    passwords,
+    addSpeedDialItem,
+    updateSpeedDialItem,
+    removeSpeedDialItem,
+    addPassword,
+    removePassword,
     recordHistory,
     resetStorageOnBurn,
   } = useBrowserStorage();
@@ -113,6 +123,7 @@ export default function App() {
   const [burnConfirmOpen, setBurnConfirmOpen] = useState(false);
   const [tabSwitcherOpen, setTabSwitcherOpen] = useState(false);
   const [readingListOpen, setReadingListOpen] = useState(false);
+  const [sidebarPanelOpen, setSidebarPanelOpen] = useState(false);
   const [selectedText, setSelectedText] = useState({ text: '', x: 0, y: 0 });
   const { statusNotice, flashNotice } = useStatusNotice();
 
@@ -122,6 +133,7 @@ export default function App() {
   const rightPaneRef = useRef<HTMLDivElement | null>(null);
   const tabViewportRef = useRef<{
     find: (query: string, direction: 'set' | 'next' | 'prev' | 'clear') => void;
+    togglePictureInPicture: () => void;
   } | null>(null);
   const abortMapRef = useRef<Map<string, AbortController>>(new Map());
   const nativeMode = isNativeTauri();
@@ -784,6 +796,30 @@ export default function App() {
     [handleNewTab],
   );
 
+  const handleAddTabToGroup = useCallback(
+    (tabId: string, groupId: string) => {
+      updateTab(tabId, (t) => ({ ...t, groupId }));
+      flashNotice('Added to tab group');
+    },
+    [flashNotice, updateTab],
+  );
+
+  const handleRemoveTabFromGroup = useCallback(
+    (tabId: string) => {
+      updateTab(tabId, (t) => ({ ...t, groupId: undefined }));
+      flashNotice('Removed from tab group');
+    },
+    [flashNotice, updateTab],
+  );
+
+  const handleSetTabContainer = useCallback(
+    (tabId: string, containerId: string | undefined) => {
+      updateTab(tabId, (t) => ({ ...t, containerId }));
+      flashNotice('Container updated');
+    },
+    [flashNotice, updateTab],
+  );
+
   const handleCopyCleanLink = useCallback(
     (tabId?: string) => {
       const target = tabsRef.current.find((t) => t.id === (tabId ?? activeTabIdRef.current));
@@ -801,6 +837,22 @@ export default function App() {
     },
     [flashNotice],
   );
+
+  const handleSavePassword = useCallback(() => {
+    const target = activeTabRef.current;
+    if (isInternalUrl(target.url)) return;
+    const host = getHostnameLabel(target.url);
+    const username = prompt('Enter username:', '');
+    if (username === null) return;
+    const password = prompt('Enter password:', '');
+    if (password === null) return;
+    addPassword({
+      host,
+      username,
+      password,
+    });
+    flashNotice('Password saved');
+  }, [addPassword, flashNotice]);
 
   const handleSavePageAsHtml = useCallback(() => {
     const target = activeTabRef.current;
@@ -1204,6 +1256,11 @@ export default function App() {
     }
   }, [nativeMode]);
 
+  const handleTogglePictureInPicture = useCallback(() => {
+    if (isInternalUrl(activeTabRef.current.url)) return;
+    tabViewportRef.current?.togglePictureInPicture();
+  }, []);
+
   const handleFindResult = useCallback((result: { count: number; active: number }) => {
     setFindCount({ total: result.count, active: result.active });
   }, []);
@@ -1297,6 +1354,14 @@ export default function App() {
       ref={tabViewportRef}
       onFindStats={(count, active) => handleFindResult({ count, active })}
       onSelection={(text, x, y) => setSelectedText({ text, x, y })}
+      onTogglePictureInPicture={handleTogglePictureInPicture}
+      speedDial={speedDial}
+      onAddSpeedDialItem={addSpeedDialItem}
+      onUpdateSpeedDialItem={updateSpeedDialItem}
+      onRemoveSpeedDialItem={removeSpeedDialItem}
+      passwords={passwords}
+      onAddPassword={addPassword}
+      onRemovePassword={removePassword}
     />
   );
 
@@ -1333,6 +1398,11 @@ export default function App() {
         onNewTab={() => handleNewTab(false)}
         nativeMode={nativeMode}
         minTabWidthPx={settings.minTabWidthPx}
+        tabGroups={tabGroups}
+        onAddTabToGroup={handleAddTabToGroup}
+        onRemoveTabFromGroup={handleRemoveTabFromGroup}
+        containers={containers}
+        onSetTabContainer={handleSetTabContainer}
       />
 
       {activePopover === 'workspace' && (
@@ -1634,6 +1704,9 @@ export default function App() {
           onOpenReadingList={() => setReadingListOpen(true)}
           onAddToReadingList={handleAddToReadingList}
           onSavePageAsHtml={handleSavePageAsHtml}
+          onTogglePictureInPicture={handleTogglePictureInPicture}
+          onToggleSidebar={() => setSidebarPanelOpen(!sidebarPanelOpen)}
+          onSavePassword={handleSavePassword}
         />
 
         {activePopover === 'shield' && (
@@ -1682,6 +1755,29 @@ export default function App() {
           />
         )}
       </div>
+
+      {sidebarPanelOpen && (
+        <SidebarPanel
+          open={true}
+          onClose={() => setSidebarPanelOpen(false)}
+          bookmarks={bookmarks}
+          history={history}
+          downloads={downloads}
+          onOpenBookmark={(url) => {
+            setSidebarPanelOpen(false);
+            void navigateTabToUrl(activeTab.id, url, { pushHistory: true });
+          }}
+          onOpenHistory={(url) => {
+            setSidebarPanelOpen(false);
+            void navigateTabToUrl(activeTab.id, url, { pushHistory: true });
+          }}
+          onOpenDownload={(item) => {
+            setSidebarPanelOpen(false);
+            void handleOpenDownload(item);
+          }}
+          onDeleteHistory={(id) => setHistory((prev) => prev.filter((h) => h.id !== id))}
+        />
+      )}
 
       {tabSwitcherOpen && (
         <TabSwitcher

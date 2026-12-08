@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { EyeOff, Search } from 'lucide-react';
-import type { HaloColor, SearchEngineId } from '../types/browser';
+import { EyeOff, Search, Plus, Trash2 } from 'lucide-react';
+import type { HaloColor, SearchEngineId, SpeedDialItem } from '../types/browser';
 import { SearchEnginePicker } from './SearchEnginePicker';
 
 interface LightHaloNewTabProps {
@@ -10,6 +10,10 @@ interface LightHaloNewTabProps {
   searchEngine: SearchEngineId;
   onChangeSearchEngine: (engine: SearchEngineId) => void;
   onSubmitSearchOrUrl: (input: string) => void;
+  speedDial: SpeedDialItem[];
+  onAddSpeedDialItem: (item: Omit<SpeedDialItem, 'id'>) => void;
+  onUpdateSpeedDialItem: (id: string, patch: Partial<SpeedDialItem>) => void;
+  onRemoveSpeedDialItem: (id: string) => void;
 }
 
 interface PerimeterMote {
@@ -95,6 +99,10 @@ export function LightHaloNewTab({
   searchEngine,
   onChangeSearchEngine,
   onSubmitSearchOrUrl,
+  speedDial,
+  onAddSpeedDialItem,
+  onUpdateSpeedDialItem,
+  onRemoveSpeedDialItem,
 }: LightHaloNewTabProps) {
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
@@ -102,6 +110,40 @@ export function LightHaloNewTab({
 
   const isTyping = query.trim().length > 0;
   const isEnergized = focused || isTyping || pickerOpen;
+
+  // --- Speed Dial state ---
+  const [dialEditMode, setDialEditMode] = useState(false);
+  const [dialEditItem, setDialEditItem] = useState<SpeedDialItem | null>(null);
+  const [dialEditTitle, setDialEditTitle] = useState('');
+  const [dialEditUrl, setDialEditUrl] = useState('');
+
+  const startAddDial = () => {
+    setDialEditItem(null);
+    setDialEditTitle('');
+    setDialEditUrl('');
+    setDialEditMode(true);
+  };
+
+  const startEditDial = (item: SpeedDialItem) => {
+    setDialEditItem(item);
+    setDialEditTitle(item.title);
+    setDialEditUrl(item.url);
+    setDialEditMode(true);
+  };
+
+  const saveDial = () => {
+    const title = dialEditTitle.trim();
+    const url = dialEditUrl.trim();
+    if (!title || !url) return;
+    if (dialEditItem) {
+      onUpdateSpeedDialItem(dialEditItem.id, { title, url });
+    } else {
+      onAddSpeedDialItem({ title, url, icon: '🔖', order: speedDial.length });
+    }
+    setDialEditMode(false);
+  };
+
+  const cancelDial = () => setDialEditMode(false);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -202,6 +244,92 @@ export function LightHaloNewTab({
           </form>
         </div>
 
+        {/* Speed Dial shortcuts */}
+        {!isPrivate && (
+          <div className="mt-12 w-full max-w-5xl">
+            <div className="flex items-center justify-between mb-4 px-2">
+              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Speed Dial
+              </h3>
+              <button
+                type="button"
+                onClick={startAddDial}
+                className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add shortcut</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 px-2">
+              {speedDial.length === 0 && (
+                <div className="col-span-full text-center py-8 text-[var(--text-muted)] text-xs">
+                  No shortcuts yet. Click "Add shortcut" to create one.
+                </div>
+              )}
+              {speedDial
+                .slice()
+                .sort((a, b) => a.order - b.order)
+                .map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-col items-center gap-2 p-3 rounded-lg border cursor-pointer transition-colors hover:bg-[var(--bg-surface-hover)] group"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                    onClick={() => {
+                      if (!dialEditMode) {
+                        onSubmitSearchOrUrl(item.url);
+                      }
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      startEditDial(item);
+                    }}
+                  >
+                    <div
+                      className="w-10 h-10 rounded-lg flex items-center justify-center text-2xl mb-1 shrink-0"
+                      style={{
+                        backgroundColor: 'var(--bg-surface-hover)',
+                      }}
+                    >
+                      {item.icon}
+                    </div>
+                    <span
+                      className="text-xs font-medium truncate"
+                      style={{ color: 'var(--text-primary)' }}
+                      title={item.title}
+                    >
+                      {item.title}
+                    </span>
+                    <span
+                      className="text-[10px] truncate font-mono-tabular"
+                      style={{ color: 'var(--text-muted)' }}
+                      title={item.url}
+                    >
+                      {item.url}
+                    </span>
+                    {dialEditMode && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRemoveSpeedDialItem(item.id);
+                        }}
+                        className="absolute top-1 right-1 w-5 h-5 rounded-md flex items-center justify-center hover:bg-[var(--danger-soft)] cursor-pointer"
+                        style={{ color: 'var(--danger)' }}
+                        title="Remove shortcut"
+                      >
+                        <Trash2 className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
+
         {isPrivate && (
           <div
             className="absolute top-full left-0 right-0 z-10 flex items-center justify-center gap-1.5 text-xs mt-7"
@@ -212,6 +340,66 @@ export function LightHaloNewTab({
           </div>
         )}
       </div>
+
+      {/* Speed Dial edit dialog */}
+      {dialEditMode && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center"
+          onClick={cancelDial}
+          style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}
+        >
+          <div
+            className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg shadow-2xl p-4 w-72"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-strong)',
+              color: 'var(--text-primary)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-semibold mb-3">
+              {dialEditItem ? 'Edit shortcut' : 'Add shortcut'}
+            </h3>
+            <div className="space-y-3">
+              <label className="text-[10px] text-[var(--text-muted)] block">Title</label>
+              <input
+                type="text"
+                value={dialEditTitle}
+                onChange={(e) => setDialEditTitle(e.target.value)}
+                className="w-full bg-transparent border-b border-[var(--border-subtle)] px-2 py-1 outline-none text-sm"
+                style={{ color: 'var(--text-primary)' }}
+                autoFocus
+              />
+              <label className="text-[10px] text-[var(--text-muted)] block">URL</label>
+              <input
+                type="text"
+                value={dialEditUrl}
+                onChange={(e) => setDialEditUrl(e.target.value)}
+                placeholder="https://example.com"
+                className="w-full bg-transparent border-b border-[var(--border-subtle)] px-2 py-1 outline-none text-sm"
+                style={{ color: 'var(--text-primary)' }}
+              />
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={cancelDial}
+                className="px-3 py-1 rounded-md text-xs font-medium hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={saveDial}
+                className="px-3 py-1 rounded-md text-xs font-medium bg-[var(--accent)] text-[var(--accent-fg)] cursor-pointer"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

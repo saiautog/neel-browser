@@ -169,6 +169,10 @@ export interface BrowserTab {
   lastActiveAt: number;
   estimatedRamMb: number;
   textFragment?: string;
+  /** Container tab isolation ID (session/cookie isolation per container). */
+  containerId?: string;
+  /** Tab group membership ID. */
+  groupId?: string;
 }
 
 export interface BookmarkItem {
@@ -235,4 +239,39 @@ export interface BrowserSettings {
   blockDangerousDownloads: boolean;
   askWhereToSave: boolean; // native app: ask for a folder on every download
   autoOpenDownloads: boolean; // open the file when a download completes
+}
+
+/** Container tab isolation (Firefox-style containers). */
+export interface BrowserContainer {
+  id: string;
+  name: string;
+  color: string; // hex color
+  icon: string; // lucide icon name
+}
+
+/** Tab groups (Chrome-style). */
+export interface TabGroup {
+  id: string;
+  name: string;
+  color: string; // hex color
+  collapsed: boolean;
+}
+
+/** Saved login credentials (password manager). */
+export interface SavedPassword {
+  id: string;
+  host: string;
+  username: string;
+  password: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Customizable new-tab shortcut tile (Opera-style Speed Dial). */
+export interface SpeedDialItem {
+  id: string;
+  title: string;
+  url: string;
+  icon: string; // emoji or data URL
+  order: number;
 }

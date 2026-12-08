@@ -15,6 +15,8 @@ import type {
   DownloadItem,
   HistoryRecord,
   SearchEngineId,
+  SavedPassword,
+  SpeedDialItem,
 } from '../types/browser';
 import { getHostnameLabel, INTERNAL_ROUTES, resolveAddressInput } from '../utils/browserHelpers';
 import {
@@ -67,11 +69,24 @@ interface TabViewportProps {
   onFindStats?: (count: number, active: number) => void;
   /** Selected text from a right-click on the page bubbles up here. */
   onSelection?: (text: string, x: number, y: number) => void;
+  /** Toggle Picture-in-Picture on the page video. */
+  onTogglePictureInPicture?: () => void;
+  /** Speed Dial items for new tab page. */
+  speedDial: SpeedDialItem[];
+  onAddSpeedDialItem: (item: Omit<SpeedDialItem, 'id'>) => void;
+  onUpdateSpeedDialItem: (id: string, patch: Partial<SpeedDialItem>) => void;
+  onRemoveSpeedDialItem: (id: string) => void;
+  /** Passwords */
+  passwords: SavedPassword[];
+  onAddPassword: (password: Omit<SavedPassword, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onRemovePassword: (id: string) => void;
 }
 
 interface TabViewportHandle {
   /** Find in page: posts into the iframe (web) — native mode is handled by the parent. */
   find: (query: string, direction: 'set' | 'next' | 'prev' | 'clear') => void;
+  /** Toggle Picture-in-Picture on the page video. */
+  togglePictureInPicture: () => void;
 }
 
 const TabViewportInner = forwardRef<TabViewportHandle, TabViewportProps>(
@@ -111,6 +126,14 @@ const TabViewportInner = forwardRef<TabViewportHandle, TabViewportProps>(
       onChooseDownloadPath,
       onFindStats,
       onSelection,
+      onTogglePictureInPicture: _onTogglePictureInPicture,
+      speedDial,
+      onAddSpeedDialItem,
+      onUpdateSpeedDialItem,
+      onRemoveSpeedDialItem,
+      passwords,
+      onAddPassword,
+      onRemovePassword,
     }: TabViewportProps,
     ref: ForwardedRef<TabViewportHandle>,
   ) => {
@@ -121,6 +144,9 @@ const TabViewportInner = forwardRef<TabViewportHandle, TabViewportProps>(
       () => ({
         find: (query: string, direction: 'set' | 'next' | 'prev' | 'clear') => {
           sandboxRef.current?.find(query, direction);
+        },
+        togglePictureInPicture: () => {
+          sandboxRef.current?.togglePictureInPicture();
         },
       }),
       [sandboxRef],
@@ -171,6 +197,10 @@ const TabViewportInner = forwardRef<TabViewportHandle, TabViewportProps>(
           searchEngine={settings.searchEngine}
           onChangeSearchEngine={onChangeSearchEngine}
           onSubmitSearchOrUrl={(raw) => onNavigateInput(tab.id, raw)}
+          speedDial={speedDial}
+          onAddSpeedDialItem={(item) => onAddSpeedDialItem(item)}
+          onUpdateSpeedDialItem={(id, patch) => onUpdateSpeedDialItem(id, patch)}
+          onRemoveSpeedDialItem={(id) => onRemoveSpeedDialItem(id)}
         />
       );
     }
@@ -236,6 +266,9 @@ const TabViewportInner = forwardRef<TabViewportHandle, TabViewportProps>(
               shieldDisabledHosts: settings.shieldDisabledHosts.filter((h) => h !== host),
             })
           }
+          passwords={passwords}
+          onAddPassword={onAddPassword}
+          onRemovePassword={onRemovePassword}
         />
       );
     }
