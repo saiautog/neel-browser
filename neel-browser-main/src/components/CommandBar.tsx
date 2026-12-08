@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -104,6 +105,28 @@ interface CommandBarProps {
   onSavePassword: () => void;
   onGeneratePassword: () => void;
   onToggleForceDarkMode: () => void;
+}
+
+/** One entry of the Browser menu, rendered by the shared menu-item renderer below. */
+interface BrowserMenuItem {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  action: () => void;
+  /** Render only in web mode. */
+  mode?: 'web';
+  /** Right-aligned keyboard shortcut hint. */
+  shortcut?: string;
+  /** Right-aligned on/off state label (checked toggles). */
+  stateLabel?: string;
+  /** Render as a checked menu item (role=menuitemcheckbox). */
+  checked?: boolean;
+  /** Icon color; defaults to muted. */
+  iconColor?: string;
+  /** Danger styling (Burn Session); the icon inherits the button color. */
+  danger?: boolean;
+  /** Keep the menu open after the action (the popover switches instead). */
+  staysOpen?: boolean;
 }
 
 const SUGGESTION_LIMIT = 6;
@@ -235,6 +258,130 @@ export function CommandBar({
   onOpenCollections,
   onOpenNotes,
 }: CommandBarProps) {
+  // Browser menu content as data: three sections separated by dividers. Built
+  // per render so toggle labels (Low-Bandwidth) resolve against live state.
+  // A new menu entry is one config object here — not another 20-line button.
+  const browserMenuSections: BrowserMenuItem[][] = [
+    [
+      {
+        id: 'reopen-closed-tab',
+        label: 'Reopen closed tab',
+        icon: Undo2,
+        shortcut: 'Ctrl+Shift+T',
+        action: onReopenClosedTab,
+      },
+      {
+        id: 'copy-clean-link',
+        label: 'Copy clean link',
+        icon: Link2Off,
+        mode: 'web',
+        action: onCopyCleanLink,
+      },
+      {
+        id: 'add-reading-list',
+        label: 'Add to reading list',
+        icon: Clock,
+        action: onAddToReadingList,
+      },
+      {
+        id: 'save-page-html',
+        label: 'Save page as HTML',
+        icon: Download,
+        mode: 'web',
+        action: onSavePageAsHtml,
+      },
+      {
+        id: 'picture-in-picture',
+        label: 'Picture-in-Picture',
+        icon: Maximize2,
+        mode: 'web',
+        action: onTogglePictureInPicture,
+      },
+      {
+        id: 'save-password',
+        label: 'Save password',
+        icon: Key,
+        mode: 'web',
+        action: onSavePassword,
+      },
+      {
+        id: 'generate-password',
+        label: 'Generate password',
+        icon: Key,
+        mode: 'web',
+        action: onGeneratePassword,
+      },
+      {
+        id: 'force-dark-mode',
+        label: 'Force dark mode',
+        icon: Moon,
+        mode: 'web',
+        action: onToggleForceDarkMode,
+      },
+      { id: 'collections', label: 'Collections', icon: Layers, action: onOpenCollections },
+      { id: 'notes', label: 'Notes', icon: StickyNote, action: onOpenNotes },
+    ],
+    [
+      {
+        id: 'bookmarks',
+        label: 'Bookmarks',
+        icon: Bookmark,
+        action: () => onOpenInternalRoute(INTERNAL_ROUTES.BOOKMARKS),
+      },
+      {
+        id: 'reading-list',
+        label: 'Reading list',
+        icon: Clock,
+        action: onOpenReadingList,
+      },
+      {
+        id: 'history',
+        label: 'History',
+        icon: Clock,
+        action: () => onOpenInternalRoute(INTERNAL_ROUTES.HISTORY),
+      },
+      {
+        id: 'downloads',
+        label: 'Downloads',
+        icon: Download,
+        shortcut: 'Ctrl+J',
+        action: () => onOpenInternalRoute(INTERNAL_ROUTES.DOWNLOADS),
+      },
+      {
+        id: 'settings',
+        label: 'Settings',
+        icon: Settings,
+        action: () => onOpenInternalRoute(INTERNAL_ROUTES.SETTINGS),
+      },
+    ],
+    [
+      {
+        id: 'memory',
+        label: 'Memory & Tab Sleep',
+        icon: Cpu,
+        iconColor: 'var(--accent-text)',
+        staysOpen: true,
+        action: () => onSetActivePopover('memory'),
+      },
+      {
+        id: 'low-bandwidth',
+        label: 'Low-Bandwidth Text',
+        icon: Feather,
+        checked: lowBandwidth,
+        iconColor: lowBandwidth ? 'var(--accent-text)' : 'var(--text-muted)',
+        stateLabel: lowBandwidth ? 'On' : 'Off',
+        action: onToggleLowBandwidth,
+      },
+      {
+        id: 'burn-session',
+        label: 'Burn Session',
+        icon: Flame,
+        danger: true,
+        shortcut: 'Alt+B',
+        action: onBurnSession,
+      },
+    ],
+  ];
   const [addressDraft, setAddressDraft] = useState('');
   const [focused, setFocused] = useState(false);
   const [suggestionIndex, setSuggestionIndex] = useState(-1);
@@ -794,298 +941,72 @@ export function CommandBar({
               </span>
             </button>
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onReopenClosedTab();
-                onSetActivePopover('none');
-              }}
-              className="flex items-center justify-between gap-2 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <span className="flex items-center gap-2.5">
-                <Undo2 className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                <span>Reopen closed tab</span>
-              </span>
-              <span
-                className="text-[10.5px] font-mono-tabular"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                Ctrl+Shift+T
-              </span>
-            </button>
-
-            {isWeb && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onCopyCleanLink();
-                  onSetActivePopover('none');
-                }}
-                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <Link2Off className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                <span>Copy clean link</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onAddToReadingList();
-                onSetActivePopover('none');
-              }}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <Clock className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-              <span>Add to reading list</span>
-            </button>
-
-            {isWeb && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onSavePageAsHtml();
-                  onSetActivePopover('none');
-                }}
-                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <Download className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                <span>Save page as HTML</span>
-              </button>
-            )}
-
-            {isWeb && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onTogglePictureInPicture();
-                  onSetActivePopover('none');
-                }}
-                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <Maximize2 className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                <span>Picture-in-Picture</span>
-              </button>
-            )}
-
-            {isWeb && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onSavePassword();
-                  onSetActivePopover('none');
-                }}
-                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <Key className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                <span>Save password</span>
-              </button>
-            )}
-            {isWeb && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onGeneratePassword();
-                  onSetActivePopover('none');
-                }}
-                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <Key className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                <span>Generate password</span>
-              </button>
-            )}
-            {isWeb && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onToggleForceDarkMode();
-                  onSetActivePopover('none');
-                }}
-                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <Moon className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                <span>Force dark mode</span>
-              </button>
-            )}
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onOpenCollections();
-                onSetActivePopover('none');
-              }}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <Layers className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-              <span>Collections</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onOpenNotes();
-                onSetActivePopover('none');
-              }}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <StickyNote className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-              <span>Notes</span>
-            </button>
-
-            <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onOpenInternalRoute(INTERNAL_ROUTES.BOOKMARKS);
-                onSetActivePopover('none');
-              }}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <Bookmark className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-              <span>Bookmarks</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onOpenReadingList();
-                onSetActivePopover('none');
-              }}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <Clock className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-              <span>Reading list</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onOpenInternalRoute(INTERNAL_ROUTES.HISTORY);
-                onSetActivePopover('none');
-              }}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <Clock className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-              <span>History</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onOpenInternalRoute(INTERNAL_ROUTES.DOWNLOADS);
-                onSetActivePopover('none');
-              }}
-              className="flex items-center justify-between gap-2 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <span className="flex items-center gap-2.5">
-                <Download className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                <span>Downloads</span>
-              </span>
-              <span
-                className="text-[10.5px] font-mono-tabular"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                Ctrl+J
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onOpenInternalRoute(INTERNAL_ROUTES.SETTINGS);
-                onSetActivePopover('none');
-              }}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <Settings className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-              <span>Settings</span>
-            </button>
-
-            <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => onSetActivePopover('memory')}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <Cpu className="w-3.5 h-3.5" style={{ color: 'var(--accent-text)' }} />
-              <span>Memory &amp; Tab Sleep</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={lowBandwidth}
-              onClick={() => {
-                onToggleLowBandwidth();
-                onSetActivePopover('none');
-              }}
-              className="flex items-center justify-between gap-2 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <span className="flex items-center gap-2.5">
-                <Feather
-                  className="w-3.5 h-3.5"
-                  style={{ color: lowBandwidth ? 'var(--accent-text)' : 'var(--text-muted)' }}
-                />
-                <span>Low-Bandwidth Text</span>
-              </span>
-              <span
-                className="text-[11px] font-mono-tabular"
-                style={{ color: lowBandwidth ? 'var(--accent-text)' : 'var(--text-muted)' }}
-              >
-                {lowBandwidth ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onBurnSession();
-                onSetActivePopover('none');
-              }}
-              className="flex items-center justify-between gap-2 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--danger-soft)] cursor-pointer"
-              style={{ color: 'var(--danger)' }}
-            >
-              <span className="flex items-center gap-2.5">
-                <Flame className="w-3.5 h-3.5" />
-                <span>Burn Session</span>
-              </span>
-              <span className="text-[10.5px] font-mono-tabular opacity-75">Alt+B</span>
-            </button>
+            {browserMenuSections.map((section, sectionIndex) => (
+              <Fragment key={sectionIndex}>
+                {sectionIndex > 0 && (
+                  <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+                )}
+                {section
+                  .filter((item) => (item.mode === 'web' ? isWeb : true))
+                  .map((item) => {
+                    const Icon = item.icon;
+                    const aside = item.shortcut
+                      ? {
+                          text: item.shortcut,
+                          className: 'text-[10.5px] font-mono-tabular',
+                          color: item.danger ? undefined : 'var(--text-muted)',
+                        }
+                      : item.stateLabel
+                        ? {
+                            text: item.stateLabel,
+                            className: 'text-[11px] font-mono-tabular',
+                            color: item.iconColor ?? 'var(--text-muted)',
+                          }
+                        : null;
+                    const content = (
+                      <>
+                        <Icon
+                          className="w-3.5 h-3.5"
+                          style={
+                            item.danger
+                              ? undefined
+                              : { color: item.iconColor ?? 'var(--text-muted)' }
+                          }
+                        />
+                        <span>{item.label}</span>
+                      </>
+                    );
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                        aria-checked={item.checked}
+                        onClick={() => {
+                          item.action();
+                          if (!item.staysOpen) onSetActivePopover('none');
+                        }}
+                        className={`flex items-center ${aside ? 'justify-between gap-2' : 'gap-2.5'} w-full px-3 py-2 rounded-md text-xs font-medium text-left ${item.danger ? 'hover:bg-[var(--danger-soft)]' : 'hover:bg-[var(--bg-surface-hover)]'} cursor-pointer`}
+                        style={{ color: item.danger ? 'var(--danger)' : 'var(--text-primary)' }}
+                      >
+                        {aside ? (
+                          <span className="flex items-center gap-2.5">{content}</span>
+                        ) : (
+                          content
+                        )}
+                        {aside && (
+                          <span
+                            className={`${aside.className}${item.danger ? ' opacity-75' : ''}`}
+                            style={aside.color ? { color: aside.color } : undefined}
+                          >
+                            {aside.text}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+              </Fragment>
+            ))}
 
             <div className="my-1.5 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
 
