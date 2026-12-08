@@ -265,7 +265,10 @@ page, duplicate tab, sleep other tabs, copy clean link).
   "Follow-up: no-caveats pass" above) also the WebView cookie jar for the
   requesting tab, so downloads from logged-in sessions work in native mode.
 - `PUBLISHING.md` targets `github.com/saiautog/neel-browser` and requires explicit
-  approval before any push/tag/release. No remote was configured here.
+  approval before any push/tag/release. Origin is now configured and `main` was
+  force-pushed on 2026-12-08 (with user approval), replacing the remote's stale
+  2026-11-28 snapshot whose only real change (the `tauri` npm script) was already
+  in this history. The `v1.0.0` tag and release still require explicit approval.
 - `npm run dev` file-watcher logs EBUSY noise while `cargo build` writes into
   `native-desktop/src-tauri/target/` — cosmetic only; `target/` is gitignored.
 - The three sibling reference builds (kilo/antigravity/opencode) were kept as
