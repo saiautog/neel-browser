@@ -188,6 +188,40 @@ The downloads popover's "View all downloads" uses the same path. Also gave
 history, downloads and settings each add a tab while the original page
 stays; the two download action icons differ.
 
+## Find in page + clean links + tab management (2026-12-08)
+
+New user-facing features, all session-only unless noted:
+
+- **Find in page (Ctrl+F).** A floating find toolbar appears over the active
+  web tab (not internal pages) with next/prev match cycling and an "N of M"
+  counter. Web mode posts `neel:find` into the sanitized iframe
+  (`server/sanitizer.ts`) which highlights matches with `<mark>` elements and
+  posts `neel:find-stats` back; native mode invokes the new `find_in_page`
+  Tauri command, which runs a tree-walker highlight script in the WebView2 and
+  emits `neel:find-stats`. `SandboxedViewport` and `TabViewport` are now
+  `forwardRef` components exposing `find(...)`. Closing find or switching tabs
+  clears the highlights.
+- **"Copy clean link".** `stripTrackingParamsFromUrl` (mirrors the Shield's
+  tracking-param list) strips utm_* and known click-tracking params from the
+  active tab's URL and copies it to the clipboard, available in the Browser
+  menu (web mode only). Covered by `tests/url-utils.test.ts` (7 tests).
+- **Closed-tab reopen (Ctrl+Shift+T).** Session-only stack of the 20 most
+  recently closed tabs; restores URL, title, history, mute/pin, workspace and
+  privacy. Navigates in place if a New Tab is untouched.
+- **Duplicate tab** (Tab context menu) and **Sleep other tabs** (Tab context
+  menu; pins and internal tabs are skipped).
+- **Address-bar suggestions.** Local bookmarks-first, then recent-history
+  suggestions in the CommandBar with keyboard navigation (ArrowUp/Down,
+  Enter, Escape). Pure client-side; no network.
+- Native `find_in_page` command registered in `lib.rs`; `NativeFindStatsEvent`
+  added to `state.rs`; `findInPage`/`listenNativeFindStats` added to
+  `tauriBridge.ts`. Removed a redundant duplicate `NativeDownloadMeta`
+  declaration in `tauriBridge.ts` (interfaces merge but the subset was unused).
+
+Verification: `tsc --noEmit`, `eslint`, `prettier --check` clean; `npm test`
+28/28, `npm run test:ui` 10/10, `vite build` pass; `cargo check` (dev profile)
+pass.
+
 ## Notes
 
 - Native downloads use a Rust HTTP client (ureq) so they can report progress and

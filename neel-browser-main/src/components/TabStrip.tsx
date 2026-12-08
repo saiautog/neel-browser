@@ -6,6 +6,7 @@ import {
   Columns2,
   EyeOff,
   FolderInput,
+  Copy,
   Moon,
   Pin,
   Play,
@@ -38,6 +39,8 @@ interface TabStripProps {
   onOpenTabInSplit: (tabId: string) => void;
   onMoveTabToWorkspace: (tabId: string, workspaceId: string) => void;
   onNewTab: () => void;
+  onDuplicateTab: (tabId: string) => void;
+  onSleepOtherTabs: () => void;
   nativeMode: boolean;
   minTabWidthPx: number;
 }
@@ -66,6 +69,8 @@ export function TabStrip({
   onOpenTabInSplit,
   onMoveTabToWorkspace,
   onNewTab,
+  onDuplicateTab,
+  onSleepOtherTabs,
   nativeMode,
   minTabWidthPx,
 }: TabStripProps) {
@@ -576,6 +581,36 @@ export function TabStrip({
           </button>
         )
       )}
+
+      {!contextTab.isPinned && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onDuplicateTab(contextTab.id);
+            setContextMenu(null);
+          }}
+          className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+          style={{ color: 'var(--text-primary)' }}
+        >
+          <Copy className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+          <span>Duplicate Tab</span>
+        </button>
+      )}
+
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onSleepOtherTabs();
+          setContextMenu(null);
+        }}
+        className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+        style={{ color: 'var(--text-primary)' }}
+      >
+        <Moon className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+        <span>Sleep Other Tabs</span>
+      </button>
 
       {otherWorkspaces.length > 0 && (
         <>

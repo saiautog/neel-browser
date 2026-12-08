@@ -64,6 +64,7 @@ pub fn run() {
             downloads::download_cancel,
             downloads::download_discard,
             downloads::pick_download_path,
+            commands::find_in_page,
             commands::open_downloaded_file,
             commands::reveal_downloaded_file,
             commands::pick_download_folder,

@@ -8,6 +8,7 @@ import { MemoryPopover } from './components/MemoryPopover';
 import { ShieldPopover } from './components/ShieldPopover';
 import { TabStrip } from './components/TabStrip';
 import { TabViewport } from './components/TabViewport';
+import { Search } from 'lucide-react';
 import { WorkspacePopover } from './components/WorkspacePopover';
 import { useBrowserShortcuts } from './hooks/useBrowserShortcuts';
 import { useBrowserStorage } from './hooks/useBrowserStorage';
@@ -34,6 +35,7 @@ import {
   isInternalUrl,
   resolveAddressInput,
   upgradeHttpUrlToHttps,
+  stripTrackingParamsFromUrl,
 } from './utils/browserHelpers';
 import {
   burnNativeSession,
@@ -45,6 +47,8 @@ import {
   setNativeTabMuted,
   sleepNativeTab,
   wakeNativeTab,
+  findInPage,
+  listenNativeFindStats,
   type ViewportRect,
 } from './utils/tauriBridge';
 
@@ -103,6 +107,9 @@ export default function App() {
   const viewportRef = useRef<HTMLElement | null>(null);
   const leftPaneRef = useRef<HTMLDivElement | null>(null);
   const rightPaneRef = useRef<HTMLDivElement | null>(null);
+  const tabViewportRef = useRef<{
+    find: (query: string, direction: 'set' | 'next' | 'prev' | 'clear') => void;
+  } | null>(null);
   const abortMapRef = useRef<Map<string, AbortController>>(new Map());
   const nativeMode = isNativeTauri();
   const capabilities = useNativeCapabilities();
@@ -646,6 +653,10 @@ export default function App() {
       }
 
       const closingTab = tabsRef.current.find((t) => t.id === tabId);
+      if (closingTab) {
+        // Session-only stack of closed tabs (most recent 20) for reopen.
+        closedTabsRef.current = [...closedTabsRef.current.slice(-19), closingTab];
+      }
       const currentWsId = activeWorkspaceRef.current.id;
       const wsId = closingTab?.workspaceId || currentWsId;
 
@@ -675,6 +686,79 @@ export default function App() {
       });
     },
     [abortTabFetch, clearTabZoom, nativeMode, setSplitByWorkspace],
+  );
+
+  // Closed tabs remembered for this session only (Ctrl+Shift+T to reopen).
+  const closedTabsRef = useRef<BrowserTab[]>([]);
+
+  const handleReopenClosedTab = useCallback(() => {
+    const restored = closedTabsRef.current.pop();
+    if (!restored) {
+      flashNotice('No closed tabs to reopen.');
+      return;
+    }
+    const fresh = createBrowserTab({
+      workspaceId: restored.workspaceId,
+      isPrivate: restored.isPrivate,
+    });
+    const tab: BrowserTab = {
+      ...fresh,
+      url: restored.url,
+      title: restored.title,
+      isPinned: restored.isPinned,
+      isMuted: restored.isMuted,
+      historyStack: restored.historyStack.length > 0 ? restored.historyStack : fresh.historyStack,
+      historyIndex: restored.historyStack.length > 0 ? restored.historyIndex : 0,
+      lastActiveAt: Date.now(),
+    };
+    setTabs((prev) => [...prev, tab]);
+    setActiveTabId(tab.id);
+    if (!isInternalUrl(tab.url)) {
+      void navigateTabToUrl(tab.id, tab.url, { pushHistory: false, isPrivate: tab.isPrivate });
+    }
+    flashNotice('Tab restored');
+  }, [flashNotice, navigateTabToUrl]);
+
+  const handleDuplicateTab = useCallback(
+    (tabId: string) => {
+      const target = tabsRef.current.find((t) => t.id === tabId);
+      if (!target) return;
+      handleNewTab(target.isPrivate, target.url, target.workspaceId);
+    },
+    [handleNewTab],
+  );
+
+  const handleCopyCleanLink = useCallback(
+    (tabId?: string) => {
+      const target = tabsRef.current.find((t) => t.id === (tabId ?? activeTabIdRef.current));
+      if (!target) return;
+      const clean = stripTrackingParamsFromUrl(target.url);
+      if (!navigator.clipboard?.writeText) {
+        flashNotice('Clipboard is unavailable in this context.');
+        return;
+      }
+      void navigator.clipboard.writeText(clean).then(
+        () =>
+          flashNotice(clean === target.url ? 'Link copied (already clean)' : 'Clean link copied'),
+        () => flashNotice('Could not copy the link.'),
+      );
+    },
+    [flashNotice],
+  );
+
+  const handleSleepOtherTabs = useCallback(
+    (tabId: string) => {
+      const now = Date.now();
+      setTabs((prev) =>
+        prev.map((t) => {
+          if (t.id === tabId || t.isSleeping || t.isPinned || isInternalUrl(t.url)) return t;
+          if (nativeMode) void sleepNativeTab(t.id);
+          return { ...t, isSleeping: true, lastActiveAt: now };
+        }),
+      );
+      flashNotice('Other tabs put to sleep');
+    },
+    [nativeMode, flashNotice],
   );
 
   const handleSelectTab = useCallback(
@@ -1006,6 +1090,83 @@ export default function App() {
     });
   }, [setBookmarks]);
 
+  // --- Find in page (Ctrl+F) ---
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findCount, setFindCount] = useState({ total: 0, active: 0 });
+  const openFind = useCallback(() => {
+    if (isInternalUrl(activeTabRef.current.url)) {
+      flashNotice('Find in page is available on web pages.');
+      return;
+    }
+    setFindOpen(true);
+  }, [flashNotice]);
+
+  const sendFind = useCallback(
+    (query: string, direction: 'set' | 'next' | 'prev') => {
+      if (nativeMode) {
+        void findInPage(activeTabIdRef.current, query, direction);
+      } else {
+        tabViewportRef.current?.find(query, direction);
+      }
+    },
+    [nativeMode],
+  );
+
+  const closeFind = useCallback(() => {
+    setFindOpen(false);
+    setFindCount({ total: 0, active: 0 });
+    // Clear the in-page selection/highlight on the active tab.
+    if (nativeMode) {
+      void findInPage(activeTabIdRef.current, '', 'set');
+    } else {
+      tabViewportRef.current?.find('', 'set');
+    }
+  }, [nativeMode]);
+
+  const handleFindResult = useCallback((result: { count: number; active: number }) => {
+    setFindCount({ total: result.count, active: result.active });
+  }, []);
+
+  // Close find when switching tabs.
+  useEffect(() => {
+    setFindOpen(false);
+    setFindCount({ total: 0, active: 0 });
+  }, [activeTab.id]);
+
+  useEffect(() => {
+    if (!nativeMode) return;
+    let unlisten: (() => void) | undefined;
+    void listenNativeFindStats((payload) => {
+      setFindCount({ total: payload.count, active: payload.active });
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, [nativeMode]);
+
+  // Global hotkeys: Ctrl+Shift+T reopen closed tab, Ctrl+F find in page.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 't') {
+        event.preventDefault();
+        handleReopenClosedTab();
+      } else if (
+        event.ctrlKey &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'f'
+      ) {
+        event.preventDefault();
+        openFind();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleReopenClosedTab, openFind]);
+
   const currentHost = getHostnameLabel(activeTab.url);
   const isSiteShieldDisabled = Boolean(
     currentHost && settings.shieldDisabledHosts.includes(currentHost),
@@ -1050,6 +1211,8 @@ export default function App() {
       onDiscardDownload={handleDiscardDownload}
       onChooseDownloadPath={handleChooseDownloadPath}
       onClearDownloads={handleClearDownloads}
+      ref={tabViewportRef}
+      onFindStats={(count, active) => handleFindResult({ count, active })}
     />
   );
 
@@ -1078,6 +1241,8 @@ export default function App() {
         onTogglePinTab={(tabId) => updateTab(tabId, (t) => ({ ...t, isPinned: !t.isPinned }))}
         onSleepTab={handleSleepTab}
         onWakeTab={handleWakeTab}
+        onDuplicateTab={handleDuplicateTab}
+        onSleepOtherTabs={() => handleSleepOtherTabs(activeTab.id)}
         onOpenTabInSplit={handleOpenTabInSplit}
         onMoveTabToWorkspace={handleMoveTabToWorkspace}
         onNewTab={() => handleNewTab(false)}
@@ -1261,6 +1426,72 @@ export default function App() {
       ) : (
         renderViewport(activeTab)
       )}
+      {findOpen && !isInternalUrl(activeTab.url) && (
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 flex w-[340px] flex-col gap-1 pointer-events-none">
+          <div className="flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 shadow-xl pointer-events-auto w-full">
+            <Search className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            <input
+              autoFocus
+              value={findQuery}
+              onChange={(e) => {
+                setFindQuery(e.target.value);
+                sendFind(e.target.value, 'set');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault();
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  sendFind(findQuery, 'next');
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  sendFind(findQuery, 'prev');
+                }
+              }}
+              placeholder="Find in page"
+              className="flex-1 bg-transparent text-xs outline-none placeholder-[var(--text-muted)]"
+              style={{ color: 'var(--text-primary)' }}
+            />
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => sendFind(findQuery, 'prev')}
+                title="Previous match"
+                className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={() => sendFind(findQuery, 'next')}
+                title="Next match"
+                className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                ›
+              </button>
+              <button
+                type="button"
+                onClick={closeFind}
+                title="Close find"
+                className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+          {findCount.total > 0 && (
+            <div
+              className="text-[10px] text-center text-[var(--text-muted)] pointer-events-auto"
+              style={{ userSelect: 'none' }}
+            >
+              {findCount.active} of {findCount.total}
+            </div>
+          )}
+        </div>
+      )}
     </main>
   );
 
@@ -1291,6 +1522,8 @@ export default function App() {
           lowBandwidth={settings.lowBandwidth}
           isBookmarked={isCurrentBookmarked}
           downloads={downloads}
+          history={history}
+          bookmarks={bookmarks}
           activePopover={activePopover}
           addressInputRef={addressInputRef}
           onNavigateAddress={(raw) => handleNavigateInputForTab(activeTab.id, raw)}
@@ -1306,6 +1539,8 @@ export default function App() {
           onOpenInternalRoute={handleOpenInternalRoute}
           onNewTab={(isPrivate) => handleNewTab(isPrivate)}
           onToggleLowBandwidth={handleToggleLowBandwidth}
+          onReopenClosedTab={handleReopenClosedTab}
+          onCopyCleanLink={handleCopyCleanLink}
           onBurnSession={handleRequestBurnSession}
           onSetTheme={(theme) => handleUpdateSettings({ theme })}
           onChangeSearchEngine={(searchEngine) => handleUpdateSettings({ searchEngine })}

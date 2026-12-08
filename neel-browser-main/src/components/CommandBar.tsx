@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,6 +10,8 @@ import {
   Cpu,
   Download,
   EyeOff,
+  Link2Off,
+  Undo2,
   Feather,
   Flame,
   Lock,
@@ -27,12 +29,26 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { BrowserTab, DownloadItem, SearchEngineId, ThemePreference } from '../types/browser';
+import type {
+  BookmarkItem,
+  BrowserTab,
+  DownloadItem,
+  HistoryRecord,
+  SearchEngineId,
+  ThemePreference,
+} from '../types/browser';
 import { INTERNAL_ROUTES, isInternalUrl } from '../utils/browserHelpers';
 import { SearchEnginePicker } from './SearchEnginePicker';
 
 export type ActivePopover =
   'none' | 'workspace' | 'shield' | 'menu' | 'memory' | 'downloads' | 'search-engine';
+
+/** A local (history/bookmark) address-bar suggestion. */
+export interface AddressSuggestion {
+  url: string;
+  title: string;
+  kind: 'bookmark' | 'history';
+}
 
 interface CommandBarProps {
   activeTab: BrowserTab;
@@ -42,6 +58,8 @@ interface CommandBarProps {
   lowBandwidth: boolean;
   isBookmarked: boolean;
   downloads: DownloadItem[];
+  history: HistoryRecord[];
+  bookmarks: BookmarkItem[];
   activePopover: ActivePopover;
   addressInputRef: React.RefObject<HTMLInputElement | null>;
   onNavigateAddress: (raw: string) => void;
@@ -54,11 +72,46 @@ interface CommandBarProps {
   onToggleMuteTab: () => void;
   onOpenInternalRoute: (route: string) => void;
   onNewTab: (isPrivate?: boolean) => void;
+  onReopenClosedTab: () => void;
+  onCopyCleanLink: () => void;
   onToggleLowBandwidth: () => void;
   onBurnSession: () => void;
   onSetTheme: (theme: ThemePreference) => void;
   onChangeSearchEngine: (engine: SearchEngineId) => void;
   onSetActivePopover: (popover: ActivePopover) => void;
+}
+
+const SUGGESTION_LIMIT = 6;
+
+/** Local-only address suggestions: bookmarks first, then recent history. */
+function buildSuggestions(
+  query: string,
+  history: HistoryRecord[],
+  bookmarks: BookmarkItem[],
+): AddressSuggestion[] {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2 || q.startsWith('neel://')) return [];
+  const seen = new Set<string>();
+  const out: AddressSuggestion[] = [];
+  for (const bookmark of bookmarks) {
+    if (out.length >= SUGGESTION_LIMIT) break;
+    if (
+      !seen.has(bookmark.url) &&
+      (bookmark.title.toLowerCase().includes(q) || bookmark.url.toLowerCase().includes(q))
+    ) {
+      seen.add(bookmark.url);
+      out.push({ url: bookmark.url, title: bookmark.title || bookmark.url, kind: 'bookmark' });
+    }
+  }
+  for (const entry of [...history].sort((a, b) => b.visitedAt - a.visitedAt)) {
+    if (out.length >= SUGGESTION_LIMIT) break;
+    if (seen.has(entry.url)) continue;
+    if (entry.title.toLowerCase().includes(q) || entry.url.toLowerCase().includes(q)) {
+      seen.add(entry.url);
+      out.push({ url: entry.url, title: entry.title || entry.url, kind: 'history' });
+    }
+  }
+  return out;
 }
 
 export function CommandBar({
@@ -69,6 +122,8 @@ export function CommandBar({
   lowBandwidth,
   isBookmarked,
   downloads,
+  history,
+  bookmarks,
   activePopover,
   addressInputRef,
   onNavigateAddress,
@@ -81,6 +136,8 @@ export function CommandBar({
   onToggleMuteTab,
   onOpenInternalRoute,
   onNewTab,
+  onReopenClosedTab,
+  onCopyCleanLink,
   onToggleLowBandwidth,
   onBurnSession,
   onSetTheme,
@@ -89,6 +146,20 @@ export function CommandBar({
 }: CommandBarProps) {
   const [addressDraft, setAddressDraft] = useState('');
   const [focused, setFocused] = useState(false);
+  const [suggestionIndex, setSuggestionIndex] = useState(-1);
+  const suggestionsRef = useRef<AddressSuggestion[]>([]);
+
+  const suggestions = useMemo(
+    () => (focused ? buildSuggestions(addressDraft, history, bookmarks) : []),
+    [addressDraft, bookmarks, focused, history],
+  );
+  suggestionsRef.current = suggestions;
+
+  const chooseSuggestion = (suggestion: AddressSuggestion) => {
+    setSuggestionIndex(-1);
+    addressInputRef.current?.blur();
+    onNavigateAddress(suggestion.url);
+  };
 
   useEffect(() => {
     if (focused) return;
@@ -113,10 +184,24 @@ export function CommandBar({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    const selected = suggestionIndex >= 0 ? suggestionsRef.current[suggestionIndex] : null;
     const trimmed = addressDraft.trim();
     if (!trimmed) return;
+    setSuggestionIndex(-1);
     addressInputRef.current?.blur();
-    onNavigateAddress(trimmed);
+    onNavigateAddress(selected ? selected.url : trimmed);
+  };
+
+  const handleAddressKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' && suggestionsRef.current.length > 0) {
+      e.preventDefault();
+      setSuggestionIndex((prev) => Math.min(prev + 1, suggestionsRef.current.length - 1));
+    } else if (e.key === 'ArrowUp' && suggestionsRef.current.length > 0) {
+      e.preventDefault();
+      setSuggestionIndex((prev) => Math.max(prev - 1, -1));
+    } else if (e.key === 'Escape') {
+      setSuggestionIndex(-1);
+    }
   };
 
   return (
@@ -227,14 +312,24 @@ export function CommandBar({
           ref={addressInputRef}
           type="text"
           value={addressDraft}
-          onChange={(e) => setAddressDraft(e.target.value)}
+          onChange={(e) => {
+            setAddressDraft(e.target.value);
+            setSuggestionIndex(-1);
+          }}
           onFocus={(e) => {
             setFocused(true);
             e.currentTarget.select();
           }}
-          onBlur={() => setFocused(false)}
+          onBlur={() => {
+            setFocused(false);
+            setSuggestionIndex(-1);
+          }}
+          onKeyDown={handleAddressKeyDown}
           placeholder="Search or enter address"
           aria-label="Address and search bar"
+          aria-expanded={suggestions.length > 0}
+          aria-controls="neel-address-suggestions"
+          role="combobox"
           className="flex-1 min-w-0 bg-transparent text-[13px] outline-none font-mono-tabular"
           style={{ color: 'var(--text-primary)' }}
         />
@@ -298,6 +393,63 @@ export function CommandBar({
           variant="toolbar"
         />
       </form>
+
+      {/* Local (history/bookmark) address suggestions — pure client-side. */}
+      {focused && suggestions.length > 0 && (
+        <div
+          id="neel-address-suggestions"
+          role="listbox"
+          aria-label="Address suggestions"
+          className="absolute left-2 right-2 top-[46px] rounded-lg p-1 shadow-lg border z-50"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-strong)',
+          }}
+        >
+          {suggestions.map((suggestion, index) => (
+            <button
+              key={`${suggestion.kind}-${suggestion.url}`}
+              type="button"
+              role="option"
+              aria-selected={index === suggestionIndex}
+              onMouseDown={(e) => {
+                // Keep input focus until the choice is applied.
+                e.preventDefault();
+                chooseSuggestion(suggestion);
+              }}
+              onMouseEnter={() => setSuggestionIndex(index)}
+              className={`flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-md text-left cursor-pointer ${
+                index === suggestionIndex ? 'bg-[var(--bg-surface-hover)]' : ''
+              }`}
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {suggestion.kind === 'bookmark' ? (
+                <Bookmark
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: 'var(--accent-text)' }}
+                />
+              ) : (
+                <Clock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-medium truncate">{suggestion.title}</span>
+                <span
+                  className="block text-[10.5px] truncate font-mono-tabular"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {suggestion.url}
+                </span>
+              </span>
+              <span
+                className="text-[9.5px] uppercase tracking-wide shrink-0"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {suggestion.kind}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Bookmarks Shortcut */}
       <button
@@ -445,6 +597,44 @@ export function CommandBar({
                 Alt+M
               </span>
             </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onReopenClosedTab();
+                onSetActivePopover('none');
+              }}
+              className="flex items-center justify-between gap-2 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <span className="flex items-center gap-2.5">
+                <Undo2 className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                <span>Reopen closed tab</span>
+              </span>
+              <span
+                className="text-[10.5px] font-mono-tabular"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Ctrl+Shift+T
+              </span>
+            </button>
+
+            {isWeb && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onCopyCleanLink();
+                  onSetActivePopover('none');
+                }}
+                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-md text-xs font-medium text-left hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <Link2Off className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                <span>Copy clean link</span>
+              </button>
+            )}
 
             <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
 

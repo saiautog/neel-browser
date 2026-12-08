@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  type ForwardRefExoticComponent,
+  type RefAttributes,
+} from 'react';
 
 interface SandboxedViewportProps {
   title: string;
@@ -7,88 +15,156 @@ interface SandboxedViewportProps {
   isMuted?: boolean;
   onNavigateLink: (url: string, newTab: boolean) => void;
   onDownloadLink: (url: string, fileName: string) => void;
+  /** Find in page results bubble up from the sanitized page. */
+  onFindStats?: (count: number, active: number) => void;
 }
 
-export function SandboxedViewport({
-  title,
-  sanitizedHtml,
-  bridgeToken,
-  isMuted = false,
-  onNavigateLink,
-  onDownloadLink,
-}: SandboxedViewportProps) {
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+export interface SandboxedViewportHandle {
+  iframe: HTMLIFrameElement | null;
+  /** Find in the sanitized page (query + direction). */
+  find: (query: string, direction: 'set' | 'next' | 'prev' | 'clear') => void;
+}
 
-  const pushMuteState = useCallback(
-    (muted: boolean) => {
-      try {
-        iframeRef.current?.contentWindow?.postMessage(
-          {
-            type: 'neel:set-mute',
-            token: bridgeToken,
-            muted,
-          },
-          '*',
-        );
-      } catch {
-        // Ignore frame not ready
-      }
+const SandboxedViewportInner = forwardRef<SandboxedViewportHandle, SandboxedViewportProps>(
+  (
+    {
+      title,
+      sanitizedHtml,
+      bridgeToken,
+      isMuted = false,
+      onNavigateLink,
+      onDownloadLink,
+      onFindStats,
     },
-    [bridgeToken],
-  );
+    ref,
+  ) => {
+    const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
-  useEffect(() => {
-    pushMuteState(isMuted);
-  }, [isMuted, pushMuteState]);
-
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) {
-        return;
-      }
-      const data = event.data as {
-        type?: unknown;
-        token?: unknown;
-        url?: unknown;
-        newTab?: unknown;
-        fileName?: unknown;
-      } | null;
-
-      if (
-        !data ||
-        (data.type !== 'neel:navigate' && data.type !== 'neel:download') ||
-        data.token !== bridgeToken
-      ) {
-        return;
-      }
-
-      if (typeof data.url !== 'string') return;
-      try {
-        const parsed = new URL(data.url);
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
-        if (data.type === 'neel:download') {
-          onDownloadLink(parsed.toString(), typeof data.fileName === 'string' ? data.fileName : '');
-        } else {
-          onNavigateLink(parsed.toString(), Boolean(data.newTab));
+    const postFind = useCallback(
+      (query: string, direction: 'set' | 'next' | 'prev' | 'clear') => {
+        try {
+          iframeRef.current?.contentWindow?.postMessage(
+            {
+              type: 'neel:find',
+              token: bridgeToken,
+              query,
+              direction,
+            },
+            '*',
+          );
+        } catch {
+          // Ignore frame not ready
         }
-      } catch {
-        // Ignore malformed URLs
-      }
-    };
+      },
+      [bridgeToken],
+    );
 
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [bridgeToken, onDownloadLink, onNavigateLink]);
+    useImperativeHandle(
+      ref,
+      () => ({
+        iframe: iframeRef.current,
+        find: postFind,
+      }),
+      [iframeRef, postFind],
+    );
 
-  return (
-    <iframe
-      ref={iframeRef}
-      title={title}
-      srcDoc={sanitizedHtml}
-      onLoad={() => pushMuteState(isMuted)}
-      sandbox="allow-scripts allow-forms allow-downloads"
-      referrerPolicy="no-referrer"
-      className="w-full h-full border-0 bg-white block"
-    />
-  );
-}
+    const pushMuteState = useCallback(
+      (muted: boolean) => {
+        try {
+          iframeRef.current?.contentWindow?.postMessage(
+            {
+              type: 'neel:set-mute',
+              token: bridgeToken,
+              muted,
+            },
+            '*',
+          );
+        } catch {
+          // Ignore frame not ready
+        }
+      },
+      [bridgeToken],
+    );
+
+    useEffect(() => {
+      pushMuteState(isMuted);
+    }, [isMuted, pushMuteState]);
+
+    // Expose find imperatively when a callback isn't wired (e.g. direct ref use).
+    useImperativeHandle(
+      ref,
+      () => ({
+        iframe: iframeRef.current,
+        find: postFind,
+      }),
+      [iframeRef, postFind],
+    );
+
+    useEffect(() => {
+      const handleMessage = (event: MessageEvent) => {
+        if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) {
+          return;
+        }
+        const data = event.data as {
+          type?: unknown;
+          token?: unknown;
+          url?: unknown;
+          newTab?: unknown;
+          fileName?: unknown;
+          count?: unknown;
+          active?: unknown;
+        } | null;
+
+        if (!data || data.token !== bridgeToken) {
+          return;
+        }
+
+        if (data.type === 'neel:navigate') {
+          if (typeof data.url !== 'string') return;
+          try {
+            const parsed = new URL(data.url);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+            onNavigateLink(parsed.toString(), Boolean(data.newTab));
+          } catch {
+            // Ignore malformed URLs
+          }
+        } else if (data.type === 'neel:download') {
+          if (typeof data.url !== 'string') return;
+          try {
+            const parsed = new URL(data.url);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+            onDownloadLink(
+              parsed.toString(),
+              typeof data.fileName === 'string' ? data.fileName : '',
+            );
+          } catch {
+            // Ignore malformed URLs
+          }
+        } else if (data.type === 'neel:find-stats') {
+          if (typeof data.count === 'number' && typeof data.active === 'number' && onFindStats) {
+            onFindStats(data.count, data.active);
+          }
+        }
+      };
+
+      window.addEventListener('message', handleMessage);
+      return () => window.removeEventListener('message', handleMessage);
+    }, [bridgeToken, onDownloadLink, onNavigateLink, onFindStats]);
+
+    return (
+      <iframe
+        ref={iframeRef}
+        title={title}
+        srcDoc={sanitizedHtml}
+        onLoad={() => pushMuteState(isMuted)}
+        sandbox="allow-scripts allow-forms allow-downloads"
+        referrerPolicy="no-referrer"
+        className="w-full h-full border-0 bg-white block"
+      />
+    );
+  },
+);
+
+export const SandboxedViewport: ForwardRefExoticComponent<
+  SandboxedViewportProps & RefAttributes<SandboxedViewportHandle>
+> = SandboxedViewportInner;

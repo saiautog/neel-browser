@@ -209,6 +209,56 @@ export function getSearchEngineOption(id: SearchEngineId): SearchEngineOption {
   return SEARCH_ENGINES.find((item) => item.id === id) ?? SEARCH_ENGINES[0];
 }
 
+/** Mirrors the Shield's tracking-param list (shared/shield-rules.json). */
+const TRACKING_QUERY_PARAMS = new Set([
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_term',
+  'utm_content',
+  'utm_id',
+  'utm_reader',
+  'utm_name',
+  'fbclid',
+  'gclid',
+  'gbraid',
+  'wbraid',
+  'dclid',
+  'msclkid',
+  'mc_cid',
+  'mc_eid',
+  'igshid',
+  'yclid',
+  '_hsenc',
+  '_hsmi',
+  'mkt_tok',
+  'vero_id',
+  's_cid',
+  'ref_src',
+  'ref_url',
+  'si',
+  'oly_anon_id',
+  'oly_enc_id',
+  '_openstat',
+  'rb_clickid',
+]);
+
+/** Remove tracking query parameters (utm_*, fbclid, ...) from a URL. */
+export function stripTrackingParamsFromUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const kept = [...parsed.searchParams.entries()].filter(([key]) => {
+      const lower = key.toLowerCase();
+      return !lower.startsWith('utm_') && !TRACKING_QUERY_PARAMS.has(lower);
+    });
+    parsed.search = '';
+    for (const [key, value] of kept) parsed.searchParams.append(key, value);
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 export function resolveAddressInput(raw: string, searchEngine: SearchEngineId): string {
   const trimmed = raw.trim();
   if (!trimmed) return INTERNAL_ROUTES.NEWTAB;

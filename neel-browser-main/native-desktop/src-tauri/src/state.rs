@@ -134,6 +134,15 @@ pub struct NativeDownloadEvent {
     pub awaiting_path: Option<bool>,
 }
 
+/// Find-in-page statistics reported back to the UI after a find pass.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeFindStatsEvent {
+    pub tab_id: String,
+    pub count: u32,
+    pub active: u32,
+}
+
 /// Pause/cancel flags plus the event metadata shared between the UI commands
 /// and the download thread.
 pub struct DownloadControl {

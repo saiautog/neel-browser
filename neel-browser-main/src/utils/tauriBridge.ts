@@ -64,6 +64,12 @@ export interface NativeDownloadEvent {
   awaitingPath?: boolean;
 }
 
+export interface NativeFindStatsEvent {
+  tabId: string;
+  count: number;
+  active: number;
+}
+
 export interface NativeDownloadMeta {
   fileName: string;
   contentType: string;
@@ -367,4 +373,18 @@ export async function pickDownloadPath(suggestedName: string): Promise<string | 
 
 export function listenNativeWindowResize(callback: () => void): Promise<() => void> {
   return listenTauriEvent<unknown>('neel:window-resized', () => callback());
+}
+
+export async function findInPage(
+  tabId: string,
+  query: string,
+  direction: 'set' | 'next' | 'prev',
+): Promise<void> {
+  await invokeTauriRequired<void>('find_in_page', { tabId, query, direction });
+}
+
+export function listenNativeFindStats(
+  callback: (payload: NativeFindStatsEvent) => void,
+): Promise<() => void> {
+  return listenTauriEvent<NativeFindStatsEvent>('neel:find-stats', callback);
 }

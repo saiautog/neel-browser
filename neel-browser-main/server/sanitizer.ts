@@ -45,6 +45,15 @@ function buildBridgeScript(nonce: string, token: string, baseHref: string): stri
     }, '*');
   }
 
+  function postFindStats(count, active) {
+    window.parent.postMessage({
+      type: 'neel:find-stats',
+      token: TOKEN,
+      count: count,
+      active: active,
+    }, '*');
+  }
+
   function fileNameFromUrl(url) {
     try {
       var path = new URL(url).pathname.split('/').filter(Boolean).pop() || '';
@@ -88,10 +97,102 @@ function buildBridgeScript(nonce: string, token: string, baseHref: string): stri
 
   window.addEventListener('message', function (event) {
     var data = event.data;
-    if (!data || data.type !== 'neel:set-mute' || data.token !== TOKEN) return;
-    isMuted = Boolean(data.muted);
-    applyMuteState();
+    if (!data || data.token !== TOKEN) return;
+    if (data.type === 'neel:set-mute') {
+      isMuted = Boolean(data.muted);
+      applyMuteState();
+    } else if (data.type === 'neel:find') {
+      handleFind(String(data.query || ''), String(data.direction || 'set'));
+    }
   });
+
+  function handleFind(query, direction) {
+    var state = window.__neelFind || { marks: [], active: -1 };
+    state.marks.forEach(function (m) {
+      try {
+        if (m.parentNode) {
+          m.parentNode.replaceChild(document.createTextNode(m.text), m);
+        }
+      } catch (_err) {
+        // Ignore
+      }
+    });
+    state.marks = [];
+
+    if (!query) {
+      window.__neelFind = state;
+      postFindStats(0, 0);
+      return;
+    }
+
+    var term = query.toLowerCase();
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var nodes = [];
+    var node;
+    while ((node = walker.nextNode())) {
+      try {
+        if (
+          node.parentElement &&
+          /^(script|style|iframe)$/i.test(node.parentElement.tagName)
+        ) {
+          continue;
+        }
+      } catch (_err) {
+        // Ignore
+      }
+      var lv = node.nodeValue.toLowerCase();
+      var i = 0;
+      while ((i = lv.indexOf(term, i)) >= 0) {
+        nodes.push({ node: node, idx: i });
+        i += term.length;
+      }
+    }
+
+    if (nodes.length === 0) {
+      window.__neelFind = state;
+      postFindStats(0, 0);
+      return;
+    }
+
+    var active = state.active;
+    if (direction === 'set') {
+      active = 0;
+    } else if (direction === 'next') {
+      active = (active + 1) % nodes.length;
+    } else {
+      active = (active - 1 + nodes.length) % nodes.length;
+    }
+
+    var marks = [];
+    var frag = document.createDocumentFragment();
+    nodes.forEach(function (m, i) {
+      var text = m.node.nodeValue;
+      var before = text.slice(0, m.idx);
+      var word = text.slice(m.idx, m.idx + term.length);
+      var after = text.slice(m.idx + term.length);
+      var mark = document.createElement('mark');
+      mark.className = 'neel-find-mark';
+      mark.style.background = i === active ? '#f59e0b' : '#fde68a';
+      mark.style.padding = '0 1px';
+      mark.textContent = word;
+      var parent = m.node.parentNode;
+      if (before) frag.appendChild(document.createTextNode(before));
+      frag.appendChild(mark);
+      if (after) frag.appendChild(document.createTextNode(after));
+      parent.replaceChild(frag, m.node);
+      marks.push({ node: mark, text: word });
+    });
+
+    var activeMark = marks[active];
+    try {
+      activeMark.scrollIntoView({ block: 'center', inline: 'nearest' });
+    } catch (_err) {
+      // Ignore scroll errors
+    }
+
+    window.__neelFind = { marks: marks, active: active };
+    postFindStats(nodes.length, active < nodes.length ? active + 1 : 0);
+  }
 
   document.addEventListener('play', function (e) {
     if (!isMuted) return;

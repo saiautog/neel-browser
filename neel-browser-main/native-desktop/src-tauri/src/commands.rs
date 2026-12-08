@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
+use serde_json::Value;
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Webview, WebviewUrl,
 };
@@ -17,8 +18,9 @@ use crate::shield::{
     is_shield_active_for_host, strip_tracking_params,
 };
 use crate::state::{
-    now_millis, NativeDownloadEvent, NativeHttpBlockedEvent, NativeNavEvent, NativeOpenTabEvent,
-    NativeTitleEvent, NativeViewportPane, PrivacySettings, SharedBrowserState, ViewportRect,
+    now_millis, NativeDownloadEvent, NativeFindStatsEvent, NativeHttpBlockedEvent,
+    NativeNavEvent, NativeOpenTabEvent, NativeTitleEvent, NativeViewportPane, PrivacySettings,
+    SharedBrowserState, ViewportRect,
 };
 use crate::validation::{
     normalize_host, parse_web_url, sanitize_download_filename, unique_download_path,
@@ -668,6 +670,106 @@ pub async fn open_native_tab(
     }
 
     Ok(())
+}
+
+#[tauri::command]
+pub async fn find_in_page(
+    app: AppHandle,
+    tab_id: String,
+    query: String,
+    direction: String,
+) -> Result<(), String> {
+    let label = webview_label_for_tab(&tab_id);
+    let webview = app
+        .get_webview(&label)
+        .ok_or_else(|| format!("No webview for tab {tab_id}"))?;
+    let emit_app = app.clone();
+    let emit_tab_id = tab_id.clone();
+    let safe_query = serde_json::to_string(&query).map_err(|e| e.to_string())?;
+    let direction = match direction.as_str() {
+        "next" => "next",
+        "prev" => "prev",
+        _ => "set",
+    };
+    // Highlights every match in the page; next/prev cycle through matches and
+    // scroll the active one into view. Reports {count, active} back to the UI.
+    let script = [
+        "(function(){",
+        "  const term=JSON.parse(",
+        &safe_query,
+        ");",
+        "  const direction='",
+        &direction,
+        "';",
+        "  const state=window.__neelFind||{marks:[],active:-1};",
+        "  state.marks.forEach((m)=>{try{if(m.parentNode)m.parentNode.replaceChild(document.createTextNode(m.text),m)}catch{}});",
+        "  state.marks=[];",
+        "  if(!term){window.__neelFind=state;return JSON.stringify({count:0,active:0});}",
+        "  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);",
+        "  const nodes=[];let node;",
+        "  while((node=walker.nextNode())){",
+        "    try{if(node.parentElement&&node.parentElement.matches('script,style,iframe'))continue;}catch{}",
+        "    const lv=node.nodeValue.toLowerCase();let i=0;",
+        "    while((i=lv.indexOf(term.toLowerCase(),i))>=0){nodes.push({node,idx:i});i+=term.length;}",
+        "  }",
+        "  if(nodes.length===0){window.__neelFind=state;return JSON.stringify({count:0,active:0});}",
+        "  let active=state.active;",
+        "  if(direction==='set')active=0;",
+        "  else if(direction==='next')active=(active+1)%nodes.length;",
+        "  else active=(active-1+nodes.length)%nodes.length;",
+        "  const marks=[];const frag=document.createDocumentFragment();",
+        "  nodes.forEach((m,i)=>{",
+        "    const text=m.node.nodeValue;",
+        "    const before=text.slice(0,m.idx);",
+        "    const word=text.slice(m.idx,m.idx+term.length);",
+        "    const after=text.slice(m.idx+term.length);",
+        "    const mark=document.createElement('mark');",
+        "    mark.className='neel-find-mark';",
+        "    mark.style.background=i===active?'#f59e0b':'#fde68a';",
+        "    mark.style.padding='0 1px';",
+        "    mark.textContent=word;",
+        "    const parent=m.node.parentNode;",
+        "    if(before)frag.appendChild(document.createTextNode(before));",
+        "    frag.appendChild(mark);",
+        "    if(after)frag.appendChild(document.createTextNode(after));",
+        "    parent.replaceChild(frag,m.node);",
+        "    marks.push({node:mark,text:word});",
+        "  });",
+        "  const activeMark=marks[active];",
+        "  try{activeMark.scrollIntoView({block:'center',inline:'nearest'})}catch{}",
+        "  window.__neelFind={marks,active};",
+        "  return JSON.stringify({count:nodes.length,active:active<nodes.length?active+1:0});",
+        "})();",
+    ]
+    .concat();
+    webview
+        .eval_with_callback(script, move |result| {
+            let (count, active) = parse_find_stats(&result);
+            let _ = emit_app.emit_to(
+                "main",
+                "neel:find-stats",
+                NativeFindStatsEvent {
+                    tab_id: emit_tab_id.clone(),
+                    count,
+                    active,
+                },
+            );
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn parse_find_stats(result: &str) -> (u32, u32) {
+    let value: Value = serde_json::from_str(result).unwrap_or(Value::Null);
+    let count = value
+        .get("count")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+    let active = value
+        .get("active")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+    (count, active)
 }
 
 #[tauri::command]
