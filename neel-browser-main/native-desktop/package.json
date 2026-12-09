@@ -1,6 +1,6 @@
 {
   "name": "neel-browser-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Neel Browser native desktop wrapper (Tauri v2 + OS-native WebView)",
   "scripts": {

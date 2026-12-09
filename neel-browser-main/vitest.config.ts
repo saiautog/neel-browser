@@ -1,8 +1,9 @@
 import { defineConfig } from 'vitest/config';
+import packageJson from './package.json' with { type: 'json' };
 
 export default defineConfig({
   define: {
-    __NEEL_VERSION__: JSON.stringify('1.0.0'),
+    __NEEL_VERSION__: JSON.stringify(packageJson.version),
   },
   test: {
     environment: 'jsdom',

@@ -7,7 +7,7 @@ const RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 const LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 
 export const CURRENT_VERSION =
-  typeof __NEEL_VERSION__ === 'string' && __NEEL_VERSION__ ? __NEEL_VERSION__ : '1.0.0';
+  typeof __NEEL_VERSION__ === 'string' && __NEEL_VERSION__ ? __NEEL_VERSION__ : '1.1.0';
 
 export interface ReleaseInfo {
   version: string;
