@@ -61,6 +61,9 @@ import {
   wakeNativeTab,
   findInPage,
   listenNativeFindStats,
+  captureTabScreenshot,
+  pickDownloadPath,
+  printTabToPdf,
   type ViewportRect,
 } from './utils/tauriBridge';
 
@@ -947,6 +950,40 @@ export default function App() {
       () => flashNotice('Page copied as Markdown'),
       () => flashNotice('Could not copy the page.'),
     );
+  }, [flashNotice]);
+
+  const handleSavePageAsPdf = useCallback(async () => {
+    const target = activeTabRef.current;
+    if (isInternalUrl(target.url)) {
+      flashNotice('Cannot save internal pages.');
+      return;
+    }
+    const title = (target.title || 'page').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+    const path = await pickDownloadPath(`${title}.pdf`);
+    if (!path) return;
+    try {
+      await printTabToPdf(target.id, path);
+      flashNotice('Page saved as PDF');
+    } catch {
+      flashNotice('Could not save the page as PDF.');
+    }
+  }, [flashNotice]);
+
+  const handleCaptureScreenshot = useCallback(async () => {
+    const target = activeTabRef.current;
+    if (isInternalUrl(target.url)) {
+      flashNotice('Cannot capture internal pages.');
+      return;
+    }
+    const title = (target.title || 'page').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+    const path = await pickDownloadPath(`${title}.png`);
+    if (!path) return;
+    try {
+      await captureTabScreenshot(target.id, path);
+      flashNotice('Screenshot saved');
+    } catch {
+      flashNotice('Could not capture the page.');
+    }
   }, [flashNotice]);
 
   const handleSavePassword = useCallback(() => {
@@ -1884,6 +1921,9 @@ export default function App() {
           onAddToReadingList={handleAddToReadingList}
           onSavePageAsHtml={handleSavePageAsHtml}
           onCopyAsMarkdown={handleCopyAsMarkdown}
+          nativeMode={nativeMode}
+          onSavePageAsPdf={() => void handleSavePageAsPdf()}
+          onCaptureScreenshot={() => void handleCaptureScreenshot()}
           onTogglePictureInPicture={handleTogglePictureInPicture}
           onToggleSidebar={() => setSidebarPanelOpen(!sidebarPanelOpen)}
           onSavePassword={handleSavePassword}

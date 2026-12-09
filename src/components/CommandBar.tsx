@@ -10,6 +10,7 @@ import {
   Clock,
   Columns2,
   Calculator,
+  Camera,
   Cpu,
   Download,
   EyeOff,
@@ -18,6 +19,7 @@ import {
   Link2Off,
   Undo2,
   Feather,
+  FileDown,
   FileText,
   Flame,
   Lock,
@@ -100,6 +102,9 @@ interface CommandBarProps {
   onAddToReadingList: () => void;
   onSavePageAsHtml: () => void;
   onCopyAsMarkdown: () => void;
+  nativeMode: boolean;
+  onSavePageAsPdf: () => void;
+  onCaptureScreenshot: () => void;
   onOpenCollections: () => void;
   onOpenNotes: () => void;
   onTogglePictureInPicture: () => void;
@@ -255,6 +260,9 @@ export function CommandBar({
   onAddToReadingList,
   onSavePageAsHtml,
   onCopyAsMarkdown,
+  nativeMode,
+  onSavePageAsPdf,
+  onCaptureScreenshot,
   onTogglePictureInPicture,
   onToggleSidebar,
   onSavePassword,
@@ -310,6 +318,22 @@ export function CommandBar({
         mode: 'web',
         when: Boolean(activeTab.browseData?.readerArticle?.isReadable),
         action: onCopyAsMarkdown,
+      },
+      {
+        id: 'save-page-pdf',
+        label: 'Save page as PDF',
+        icon: FileDown,
+        mode: 'web',
+        when: nativeMode,
+        action: onSavePageAsPdf,
+      },
+      {
+        id: 'capture-screenshot',
+        label: 'Take screenshot',
+        icon: Camera,
+        mode: 'web',
+        when: nativeMode,
+        action: onCaptureScreenshot,
       },
       {
         id: 'picture-in-picture',

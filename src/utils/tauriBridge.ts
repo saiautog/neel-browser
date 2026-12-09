@@ -372,6 +372,16 @@ export async function pickDownloadPath(suggestedName: string): Promise<string | 
   return (await invokeTauri<string | null>('pick_download_path', { suggestedName })) ?? null;
 }
 
+/** Save the tab's page as a PDF at the given path (Windows native mode). */
+export async function printTabToPdf(tabId: string, path: string): Promise<void> {
+  await invokeTauri('print_tab_to_pdf', { tabId, path });
+}
+
+/** Save the tab's page as a PNG screenshot at the given path (Windows native mode). */
+export async function captureTabScreenshot(tabId: string, path: string): Promise<void> {
+  await invokeTauri('capture_tab_screenshot', { tabId, path });
+}
+
 export function listenNativeWindowResize(callback: () => void): Promise<() => void> {
   return listenTauriEvent<unknown>('neel:window-resized', () => callback());
 }

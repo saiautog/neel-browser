@@ -1,3 +1,4 @@
+mod capture;
 mod commands;
 mod downloads;
 mod shield;
@@ -65,6 +66,8 @@ pub fn run() {
             downloads::download_discard,
             downloads::pick_download_path,
             commands::find_in_page,
+            capture::print_tab_to_pdf,
+            capture::capture_tab_screenshot,
             commands::open_downloaded_file,
             commands::reveal_downloaded_file,
             commands::pick_download_folder,

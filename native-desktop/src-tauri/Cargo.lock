@@ -2262,6 +2262,8 @@ dependencies = [
  "tauri-plugin-opener",
  "ureq",
  "url",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]

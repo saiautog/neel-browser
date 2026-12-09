@@ -32,6 +32,8 @@
     "allow-reveal-downloaded-file",
     "allow-burn-session",
     "allow-find-in-page",
+    "allow-print-tab-to-pdf",
+    "allow-capture-tab-screenshot",
     "allow-get-window-maximized",
     "allow-minimize-window",
     "allow-toggle-maximize-window",

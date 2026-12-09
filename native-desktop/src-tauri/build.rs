@@ -29,6 +29,8 @@ fn main() {
             "reveal_downloaded_file",
             "burn_session",
             "find_in_page",
+            "print_tab_to_pdf",
+            "capture_tab_screenshot",
             "get_window_maximized",
             "minimize_window",
             "toggle_maximize_window",

@@ -24,6 +24,11 @@ tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 ureq = "2.10"
 
+# WebView2 COM access for native page capture (PDF/screenshot).
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_Foundation"] }
+
 # Aggressive binary size and memory footprint optimization
 [profile.release]
 opt-level = "z"
