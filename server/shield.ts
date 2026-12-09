@@ -12,7 +12,6 @@ export type TrackerCategory =
   | 'Media';
 
 export interface TrackerRule {
-  pattern: RegExp;
   category: TrackerCategory;
   reason: string;
   estimatedBytes: number;
@@ -36,10 +35,6 @@ interface RawShieldRulesFile {
   cosmeticAdSelectors: string[];
 }
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 function loadShieldRules(): RawShieldRulesFile {
   const rulesPath = path.join(WORKSPACE_ROOT, 'shared', 'shield-rules.json');
   const raw = fs.readFileSync(rulesPath, 'utf8');
@@ -48,18 +43,25 @@ function loadShieldRules(): RawShieldRulesFile {
 
 const RAW_RULES = loadShieldRules();
 
-export const TRACKER_RULES: TrackerRule[] = RAW_RULES.trackerRules.map((group) => {
-  const parts = [
-    ...group.domains.map((domain) => escapeRegex(domain)),
-    ...(group.domainPrefixes ?? []).map((prefix) => `${escapeRegex(prefix)}.*`),
-  ];
-  return {
-    pattern: new RegExp(`(^|\\.)(${parts.join('|')})$`, 'i'),
+// Suffix-map matching (same semantics as the Rust shield): exact host or any
+// parent domain. A Map keeps per-request checks O(labels) instead of testing a
+// multi-thousand-alternative RegExp per group.
+const TRACKER_DOMAIN_RULES = new Map<string, TrackerRule>();
+const TRACKER_PREFIX_RULES: { prefix: string; rule: TrackerRule }[] = [];
+
+for (const group of RAW_RULES.trackerRules) {
+  const rule: TrackerRule = {
     category: group.category,
     reason: group.reason,
     estimatedBytes: group.estimatedBytes,
   };
-});
+  for (const domain of group.domains) {
+    TRACKER_DOMAIN_RULES.set(domain.toLowerCase(), rule);
+  }
+  for (const prefix of group.domainPrefixes ?? []) {
+    TRACKER_PREFIX_RULES.push({ prefix: prefix.toLowerCase(), rule });
+  }
+}
 
 export const TRACKING_QUERY_PARAMS = new Set(
   RAW_RULES.trackingQueryParams.map((param) => param.toLowerCase()),
@@ -90,14 +92,24 @@ export function stripTrackingQueryParams(
 }
 
 export function matchTrackerHost(hostname: string, fullUrl: string): TrackerRule | null {
-  for (const rule of TRACKER_RULES) {
-    if (rule.pattern.test(hostname)) {
+  const host = hostname.toLowerCase();
+  let candidate = host;
+  while (candidate) {
+    const rule = TRACKER_DOMAIN_RULES.get(candidate);
+    if (rule) {
+      return rule;
+    }
+    const dot = candidate.indexOf('.');
+    if (dot === -1) break;
+    candidate = candidate.slice(dot + 1);
+  }
+  for (const { prefix, rule } of TRACKER_PREFIX_RULES) {
+    if (host.startsWith(prefix) || host.includes(`.${prefix}`)) {
       return rule;
     }
   }
   if (/\/(pixel|beacon|collect|analytics|track|telemetry|impression)(\.|\/|\?|$)/i.test(fullUrl)) {
     return {
-      pattern: /.*/,
       category: 'Analytics',
       reason: 'Tracking beacon or analytics endpoint pattern',
       estimatedBytes: 18000,

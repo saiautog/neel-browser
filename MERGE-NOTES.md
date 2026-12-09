@@ -258,6 +258,19 @@ page, duplicate tab, sleep other tabs, copy clean link).
   `build-windows.ps1`'s `npx --no-install tauri build` resolves it locally —
   no more `npx -y` fallback needed.
 
+## Shield list expansion (2026-12-09)
+
+- Merged Peter Lowe's ad/tracking server list (https://pgl.yoyo.org/adservers,
+  3,520 hostnames, as bundled by Obscura in `crates/obscura-net/src/pgl_domains.txt`)
+  into `shared/shield-rules.json`: 3,401 new hostnames after removing 119 already
+  covered by the curated groups. Classified into Analytics/Advertising/
+  Social & Pixels groups with the reason string naming the source.
+- The list has no explicit OSI license; it is a free community list that asks for
+  attribution/support (Patreon). Keep the reason-string attribution if it is
+  redistributed, and check pgl.yoyo.org's policy before commercial publication.
+- `server/shield.ts` now matches via a suffix map (same semantics as the Rust
+  shield) instead of one multi-thousand-alternative RegExp per group.
+
 ## Notes
 
 - Native downloads use a Rust HTTP client (ureq) so they can report progress and

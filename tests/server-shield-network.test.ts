@@ -90,6 +90,13 @@ test('matchTrackerHost identifies trackers from unified shield rules', () => {
   assert.equal(matchTrackerHost('example.com', 'https://example.com/about'), null);
 });
 
+test('matchTrackerHost covers the merged Peter Lowe blocklist by suffix', () => {
+  // 2mdn.net is a Google ad server from the bulk list, not the curated groups.
+  assert.equal(matchTrackerHost('2mdn.net', '')?.category, 'Advertising');
+  assert.equal(matchTrackerHost('ads.2mdn.net', '')?.category, 'Advertising');
+  assert.equal(matchTrackerHost('not2mdn.net', ''), null);
+});
+
 test('sanitizeAndInspectHtml strips scripts, handlers, pixels, and injects cosmetic CSS and bridge', () => {
   const rawHtml = `
     <!doctype html>
