@@ -68,8 +68,8 @@ Unsupported features surface a message instead of failing (e.g. zoom on Linux, d
 
 Platform targets for future releases:
 
-- **macOS (`Neel Browser_1.0.0_universal.dmg`)**: target ~6.1 MB installer · ~16 MB installed
-- **Linux (`Neel Browser_1.0.0_amd64.AppImage` / `.deb`)**: target ~4.8 MB installer · ~14 MB installed
+- **macOS (`Neel Browser_1.1.0_universal.dmg`)**: target ~6.1 MB installer · ~16 MB installed
+- **Linux (`Neel Browser_1.1.0_amd64.AppImage` / `.deb`)**: target ~4.8 MB installer · ~14 MB installed
 - **Idle RAM with inactive tab hibernation**: target ~45–75 MB
 
 ## Local Build Prerequisites

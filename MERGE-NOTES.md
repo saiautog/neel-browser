@@ -1,6 +1,7 @@
 # Merge notes — ashared-neel-browser
 
-This folder is the final, canonical build of **Neel Browser v1.0.0**.
+This folder is the final, canonical build of **Neel Browser** (merged as
+v1.0.0 on 2026-12-03; the working tree is now v1.1.0).
 
 ## Provenance
 

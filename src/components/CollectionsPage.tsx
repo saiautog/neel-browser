@@ -35,6 +35,15 @@ export function CollectionsPage({
         <h2 className="flex-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
           Collections
         </h2>
+        {items.length > 0 && !adding && (
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search"
+            className="w-28 bg-transparent outline-none text-xs"
+            style={{ color: 'var(--text-primary)' }}
+          />
+        )}
         {!adding && (
           <button
             type="button"
@@ -99,7 +108,7 @@ export function CollectionsPage({
             return (
               <div
                 key={collection.id}
-                className="flex items-center gap-3 px-3 py-3 rounded-md border cursor-pointer transition-colors hover:bg-[var(--bg-surface-hover)]"
+                className="group flex items-center gap-3 px-3 py-3 rounded-md border cursor-pointer transition-colors hover:bg-[var(--bg-surface-hover)]"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
                 <div
@@ -134,19 +143,32 @@ export function CollectionsPage({
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   {collection.urls.map((url) => (
-                    <button
-                      key={url}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenItem(url, false);
-                      }}
-                      className="flex items-center justify-center w-6 h-6 rounded hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                      style={{ color: 'var(--text-muted)' }}
-                      title={url}
-                    >
-                      <Download className="w-2.5 h-2.5" />
-                    </button>
+                    <span key={url} className="flex items-center">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenItem(url, false);
+                        }}
+                        className="flex items-center justify-center w-6 h-6 rounded hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                        style={{ color: 'var(--text-muted)' }}
+                        title={url}
+                      >
+                        <Download className="w-2.5 h-2.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRemoveUrl(collection.id, url);
+                        }}
+                        className="hidden group-hover:flex items-center justify-center w-5 h-6 rounded hover:bg-[var(--danger-soft)] cursor-pointer"
+                        style={{ color: 'var(--danger)' }}
+                        title={`Remove ${url}`}
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </span>
                   ))}
                   <button
                     type="button"

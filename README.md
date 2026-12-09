@@ -3,7 +3,7 @@
 An ultra-lightweight, privacy-first web browser workspace with live tracker
 stripping, private search, reader mode, split view, and one-click session burn.
 
-Neel Browser is deliberately small: the Windows installer is ~3.3 MB and an idle
+Neel Browser is deliberately small: the Windows installer is ~4 MB and an idle
 window with one inactive tab stays in the tens of megabytes rather than the
 hundreds a full Chromium fork consumes.
 

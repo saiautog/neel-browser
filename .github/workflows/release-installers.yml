@@ -48,9 +48,9 @@ jobs:
 
       - name: Install frontend and Tauri dependencies
         run: |
-          npm ci --legacy-peer-deps
+          npm ci
           npm run build
-          cd native-desktop && npm ci --legacy-peer-deps
+          cd native-desktop && npm ci
 
       - name: Generate desktop app icons (.ico and .icns)
         run: node native-desktop/scripts/generate-icons.mjs
@@ -121,9 +121,9 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
       - name: Install frontend and Tauri dependencies
         run: |
-          npm ci --legacy-peer-deps
+          npm ci
           npm run build
-          cd native-desktop && npm ci --legacy-peer-deps
+          cd native-desktop && npm ci
       - name: Generate desktop app icons (.ico and .icns)
         run: node native-desktop/scripts/generate-icons.mjs
       - name: Build arm64 (no bundle)

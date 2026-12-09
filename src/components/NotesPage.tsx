@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { Plus, StickyNote, X } from 'lucide-react';
 import type { NoteItem } from '../types/browser';
 
 interface NotesPageProps {
@@ -31,6 +31,15 @@ export function NotesPage({ items, onAddItem, onRemoveItem, onUpdateItem }: Note
         <h2 className="flex-1 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
           Notes
         </h2>
+        {items.length > 0 && (
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search"
+            className="w-28 bg-transparent outline-none text-xs"
+            style={{ color: 'var(--text-primary)' }}
+          />
+        )}
         <button
           type="button"
           onClick={() => {
@@ -41,7 +50,7 @@ export function NotesPage({ items, onAddItem, onRemoveItem, onUpdateItem }: Note
           className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors hover:bg-[var(--bg-surface-hover)] cursor-pointer"
           style={{ color: 'var(--text-primary)' }}
         >
-          <X className="w-3 h-3" />
+          <Plus className="w-3 h-3" />
           <span>New note</span>
         </button>
       </div>
@@ -74,7 +83,7 @@ export function NotesPage({ items, onAddItem, onRemoveItem, onUpdateItem }: Note
                       color: 'var(--accent-text)',
                     }}
                   >
-                    <X className="w-2.5 h-2.5" />
+                    <StickyNote className="w-2.5 h-2.5" />
                   </span>
                   <div className="flex-1 min-w-0">
                     <span
