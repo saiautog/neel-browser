@@ -240,6 +240,8 @@ export interface BrowserSettings {
   blockDangerousDownloads: boolean;
   askWhereToSave: boolean; // native app: ask for a folder on every download
   autoOpenDownloads: boolean; // open the file when a download completes
+  proxyEnabled: boolean; // route page fetches and downloads through proxyUrl
+  proxyUrl: string; // http(s):// or socks4/socks5://host:port
   tabDiscard: TabDiscardConfig;
   privacy: PrivacySettings;
   readerTheme: ReaderViewTheme;

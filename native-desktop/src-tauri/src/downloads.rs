@@ -308,15 +308,29 @@ fn name_from_url(parsed: &Url) -> String {
     }
 }
 
-/// Probe a URL without downloading the body: request the first byte and read
-/// back the size, type, suggested name and danger classification.
-pub fn probe_download(raw_url: &str, cookie_header: Option<&str>) -> Result<DownloadMeta, String> {
-    let parsed = parse_web_url(raw_url)?;
-    let agent = ureq::AgentBuilder::new()
+/// Build the HTTP agent used for probes and transfers, honoring an optional
+/// user proxy (http/https/socks4/socks5).
+fn build_agent(proxy_url: Option<&str>) -> Result<ureq::Agent, String> {
+    let mut builder = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(20))
-        .redirects(5)
-        .build();
+        .redirects(5);
+    if let Some(raw) = proxy_url.map(str::trim).filter(|raw| !raw.is_empty()) {
+        let proxy = ureq::Proxy::new(raw).map_err(|e| format!("Invalid proxy URL: {e}"))?;
+        builder = builder.proxy(proxy);
+    }
+    Ok(builder.build())
+}
+
+/// Probe a URL without downloading the body: request the first byte and read
+/// back the size, type, suggested name and danger classification.
+pub fn probe_download(
+    raw_url: &str,
+    cookie_header: Option<&str>,
+    proxy_url: Option<&str>,
+) -> Result<DownloadMeta, String> {
+    let parsed = parse_web_url(raw_url)?;
+    let agent = build_agent(proxy_url)?;
 
     let mut request = agent
         .get(parsed.as_str())
@@ -502,11 +516,12 @@ pub fn handle_webview_download(
 
     let id = next_download_id();
     let started_at = now_millis();
-    let (block_dangerous, ask_where) = {
+    let (block_dangerous, ask_where, proxy_url) = {
         let guard = shared.lock().map_err(|_| "State lock failed".to_string())?;
         (
             guard.privacy.block_dangerous_downloads,
             guard.privacy.ask_where_to_save,
+            guard.privacy.proxy_url.clone(),
         )
     };
 
@@ -514,7 +529,7 @@ pub fn handle_webview_download(
         .as_deref()
         .and_then(|tab| shared.lock().ok()?.tab_labels.get(tab).cloned());
     let cookie_header = webview_cookie_header(app, &parsed, tab_label.as_deref());
-    let meta = probe_download(url, cookie_header.as_deref()).ok();
+    let meta = probe_download(url, cookie_header.as_deref(), proxy_url.as_deref()).ok();
     let file_name = meta
         .as_ref()
         .map(|probe| probe.file_name.clone())
@@ -702,11 +717,12 @@ fn download_body(
     control: &DownloadControl,
     job: &DownloadJob,
 ) -> Result<Outcome, String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(15))
-        .timeout_read(Duration::from_secs(20))
-        .redirects(5)
-        .build();
+    let proxy_url = app
+        .state::<crate::state::SharedBrowserState>()
+        .lock()
+        .ok()
+        .and_then(|guard| guard.privacy.proxy_url.clone());
+    let agent = build_agent(proxy_url.as_deref())?;
 
     let mut request = agent
         .get(&job.url)
@@ -942,7 +958,12 @@ pub async fn download_meta(app: AppHandle, url: String) -> Result<DownloadMeta, 
     tauri::async_runtime::spawn_blocking(move || {
         let parsed = parse_web_url(&url)?;
         let cookie_header = webview_cookie_header(&app, &parsed, None);
-        probe_download(&url, cookie_header.as_deref())
+        let proxy_url = app
+            .state::<crate::state::SharedBrowserState>()
+            .lock()
+            .ok()
+            .and_then(|guard| guard.privacy.proxy_url.clone());
+        probe_download(&url, cookie_header.as_deref(), proxy_url.as_deref())
     })
     .await
     .map_err(|error| format!("Download probe failed: {error}"))?

@@ -271,6 +271,19 @@ page, duplicate tab, sleep other tabs, copy clean link).
 - `server/shield.ts` now matches via a suffix map (same semantics as the Rust
   shield) instead of one multi-thousand-alternative RegExp per group.
 
+## Proxy support (2026-12-09)
+
+- New Settings > Privacy option "Use proxy" with a proxy URL (http, https,
+  socks4, socks5). Web mode: the URL travels per request, is validated in
+  `server.ts`, and `server/network.ts` uses proxy agents (the pinned-lookup
+  SSRF guard applies to direct connections; with a proxy the destination is
+  still resolved and checked first, but the proxy resolves it again);
+  downloads honor it too. Direct connections are unchanged.
+- Native mode: child webviews receive `--proxy-server` through WebView2
+  additional browser args (best effort - WebView2 shares one browser process,
+  so a restart may be required), and the Rust download manager (probe and
+  transfer) uses ureq's proxy support.
+
 ## Notes
 
 - Native downloads use a Rust HTTP client (ureq) so they can report progress and

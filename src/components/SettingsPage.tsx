@@ -1215,6 +1215,44 @@ export function SettingsPage({
                     />
                   </div>
                   <div className="mt-3">
+                    <div className="flex items-center justify-between p-2 rounded-md hover:bg-[var(--bg-surface-hover)]">
+                      <div className="flex-1 min-w-0">
+                        <span
+                          className="text-sm font-medium truncate block"
+                          style={{ color: 'var(--text-primary)' }}
+                        >
+                          Use proxy
+                        </span>
+                        <span
+                          className="text-[10px] truncate block font-mono-tabular"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          Route page fetches and downloads through a proxy.
+                        </span>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.proxyEnabled}
+                          onChange={(e) => onUpdateSettings({ proxyEnabled: e.target.checked })}
+                          className="sr-only peer"
+                        />
+                        <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:peer-checked:bg-accent peer-transition after:transition"></div>
+                      </label>
+                    </div>
+                    <label className="text-[10px] text-[var(--text-muted)] block mb-1 mt-2">
+                      Proxy URL (http(s)://, socks4:// or socks5://host:port)
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.proxyUrl}
+                      placeholder="socks5://127.0.0.1:1080"
+                      onChange={(e) => onUpdateSettings({ proxyUrl: e.target.value })}
+                      className="w-full px-2 py-1.5 rounded border bg-transparent outline-none text-sm"
+                      style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                  <div className="mt-3">
                     <label className="text-[10px] text-[var(--text-muted)] block mb-1">
                       Referrer Policy
                     </label>

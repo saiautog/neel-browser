@@ -30,6 +30,8 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   blockDangerousDownloads: true,
   askWhereToSave: false,
   autoOpenDownloads: false,
+  proxyEnabled: false,
+  proxyUrl: '',
   tabDiscard: {
     enabled: false,
     idleMinutes: 30,

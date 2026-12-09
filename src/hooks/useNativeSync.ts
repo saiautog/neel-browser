@@ -84,6 +84,7 @@ export function useNativeSync({
       disabledHosts: settings.shieldDisabledHosts,
       blockDangerousDownloads: settings.blockDangerousDownloads,
       askWhereToSave: settings.askWhereToSave,
+      proxyUrl: settings.proxyEnabled && settings.proxyUrl ? settings.proxyUrl : null,
     });
   }, [
     nativeMode,
@@ -95,6 +96,8 @@ export function useNativeSync({
     settings.shieldDisabledHosts,
     settings.blockDangerousDownloads,
     settings.askWhereToSave,
+    settings.proxyEnabled,
+    settings.proxyUrl,
   ]);
 
   useEffect(() => {

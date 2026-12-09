@@ -186,6 +186,7 @@ export function useDownloads({
   const startWebDownloadFlow = useCallback(
     (url: string, fileName: string, isPrivate: boolean) => {
       const settings = getSettings();
+      const proxy = settings.proxyEnabled && settings.proxyUrl ? settings.proxyUrl : '';
       const safeName = sanitizeWebName(fileName);
       const startedAt = Date.now();
       const downloadId = `web-dl-${startedAt}-${Math.random().toString(36).slice(2, 8)}`;
@@ -211,7 +212,7 @@ export function useDownloads({
 
       void (async () => {
         try {
-          const meta = await fetchDownloadMeta(url, safeName);
+          const meta = await fetchDownloadMeta(url, safeName, proxy);
           const finalName = sanitizeWebName(meta.fileName) || safeName;
           upsert({
             fileName: finalName,
@@ -225,6 +226,7 @@ export function useDownloads({
             fileName: finalName,
             meta,
             askWhereToSave: settings.askWhereToSave,
+            proxy,
             onUpdate: (progress) => {
               upsert({
                 status: progress.status,

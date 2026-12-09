@@ -43,8 +43,13 @@ function downloadUrl(url: string, fileName: string, extra = ''): string {
   return `/api/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(fileName)}${extra}`;
 }
 
-export async function fetchDownloadMeta(url: string, fileName = ''): Promise<WebDownloadMeta> {
-  const response = await fetch(downloadUrl(url, fileName, '&meta=1'));
+export async function fetchDownloadMeta(
+  url: string,
+  fileName = '',
+  proxy = '',
+): Promise<WebDownloadMeta> {
+  const proxyParam = proxy ? `&proxy=${encodeURIComponent(proxy)}` : '';
+  const response = await fetch(downloadUrl(url, fileName, `&meta=1${proxyParam}`));
   if (!response.ok) {
     let message = `HTTP ${response.status}`;
     try {
@@ -82,11 +87,12 @@ interface StartOptions {
   fileName: string;
   meta: WebDownloadMeta;
   askWhereToSave: boolean;
+  proxy?: string;
   onUpdate: (progress: WebDownloadProgress) => void;
 }
 
 export function startWebDownload(options: StartOptions): WebDownloadController {
-  const { url, fileName, meta, askWhereToSave, onUpdate } = options;
+  const { url, fileName, meta, askWhereToSave, proxy = '', onUpdate } = options;
 
   let paused = false;
   let cancelled = false;
@@ -190,10 +196,14 @@ export function startWebDownload(options: StartOptions): WebDownloadController {
       const headers: Record<string, string> = received > 0 ? { Range: `bytes=${received}-` } : {};
       let response: Response;
       try {
-        response = await fetch(downloadUrl(url, fileName, confirmDanger ? '&confirm=1' : ''), {
-          headers,
-          signal: abort.signal,
-        });
+        const proxyParam = proxy ? `&proxy=${encodeURIComponent(proxy)}` : '';
+        response = await fetch(
+          downloadUrl(url, fileName, `${confirmDanger ? '&confirm=1' : ''}${proxyParam}`),
+          {
+            headers,
+            signal: abort.signal,
+          },
+        );
       } catch (error) {
         if (cancelled) break;
         if (paused) continue; // aborted intentionally for pause

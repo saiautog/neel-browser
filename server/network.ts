@@ -1,3 +1,6 @@
+import { HttpProxyAgent } from 'http-proxy-agent';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { SocksProxyAgent } from 'socks-proxy-agent';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
@@ -128,6 +131,42 @@ export interface ResolvedPublicEndpoint {
   url: URL;
   address: string;
   family: 4 | 6;
+}
+
+/**
+ * Validate a user-supplied proxy URL. Proxy support is an explicit opt-in:
+ * the proxy (not this server) resolves the destination, so the pinned-lookup
+ * SSRF guard only applies to direct connections. The destination host is
+ * still resolved and checked before connecting (defense in depth).
+ */
+export function parseProxyUrl(raw: string): URL | null {
+  if (!raw) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error('Invalid proxy URL.');
+  }
+  const allowed = new Set(['http:', 'https:', 'socks:', 'socks4:', 'socks5:', 'socks5h:']);
+  if (!allowed.has(parsed.protocol)) {
+    throw new Error('Unsupported proxy scheme. Use http, https, socks4 or socks5.');
+  }
+  if (!parsed.hostname) {
+    throw new Error('Proxy URL is missing a hostname.');
+  }
+  return parsed;
+}
+
+function createProxyAgent(
+  proxyUrl: string,
+  targetIsHttps: boolean,
+): HttpProxyAgent<string> | HttpsProxyAgent<string> | SocksProxyAgent {
+  const parsed = new URL(proxyUrl);
+  const normalized = parsed.protocol === 'socks:' ? `socks5://${parsed.host}` : parsed.toString();
+  if (['socks4:', 'socks5:', 'socks5h:'].includes(parsed.protocol)) {
+    return new SocksProxyAgent(normalized);
+  }
+  return targetIsHttps ? new HttpsProxyAgent(normalized) : new HttpProxyAgent(normalized);
 }
 
 export async function resolveSafePublicEndpoint(rawUrl: string): Promise<ResolvedPublicEndpoint> {
@@ -285,6 +324,7 @@ function requestPinnedPublicUrl(
   timeoutMs: number,
   allowAnyMime = false,
   maxBytes = MAX_BODY_BYTES,
+  proxyUrl?: string | null,
 ): Promise<PinnedHttpResult> {
   return new Promise((resolve, reject) => {
     const { url, address, family } = endpoint;
@@ -330,8 +370,11 @@ function requestPinnedPublicUrl(
         ...NEEL_FETCH_HEADERS,
         Host: url.host,
       },
-      agent: false,
-      lookup: pinnedLookup as unknown as https.RequestOptions['lookup'],
+      // With a proxy the agent owns the socket; otherwise pin DNS to the
+      // validated address so a second resolution cannot be rebound.
+      ...(proxyUrl
+        ? { agent: createProxyAgent(proxyUrl, isHttps) }
+        : { agent: false, lookup: pinnedLookup as unknown as https.RequestOptions['lookup'] }),
       ...(isHttps ? { servername: net.isIP(url.hostname) ? undefined : url.hostname } : {}),
     };
 
@@ -472,6 +515,7 @@ function requestPinnedPublicUrlStream(
   endpoint: ResolvedPublicEndpoint,
   timeoutMs: number,
   extraHeaders: Record<string, string> = {},
+  proxyUrl?: string | null,
 ): Promise<PinnedHttpStreamResult> {
   return new Promise((resolve, reject) => {
     const { url, address, family } = endpoint;
@@ -513,8 +557,9 @@ function requestPinnedPublicUrlStream(
         ...extraHeaders,
         Host: url.host,
       },
-      agent: false,
-      lookup: pinnedLookup as unknown as https.RequestOptions['lookup'],
+      ...(proxyUrl
+        ? { agent: createProxyAgent(proxyUrl, isHttps) }
+        : { agent: false, lookup: pinnedLookup as unknown as https.RequestOptions['lookup'] }),
       ...(isHttps ? { servername: net.isIP(url.hostname) ? undefined : url.hostname } : {}),
     };
 
@@ -592,6 +637,7 @@ export interface PublicDownloadStream {
 export async function streamPublicDownload(
   initialUrl: string,
   rangeHeader?: string | null,
+  proxyUrl?: string | null,
 ): Promise<PublicDownloadStream> {
   const deadline = Date.now() + TOTAL_FETCH_BUDGET_MS;
   let currentUrl = initialUrl;
@@ -615,6 +661,7 @@ export async function streamPublicDownload(
       endpoint,
       Math.min(FETCH_TIMEOUT_MS, remainingBudget),
       rangeHeader ? { Range: rangeHeader } : {},
+      proxyUrl,
     );
 
     if (res.status >= 300 && res.status < 400) {
@@ -734,6 +781,7 @@ export interface PublicDocumentResult {
 async function fetchPublicDocumentOnce(
   initialUrl: string,
   deadline: number,
+  proxyUrl?: string | null,
 ): Promise<PublicDocumentResult> {
   const startTime = Date.now();
   let currentUrl = initialUrl;
@@ -756,7 +804,13 @@ async function fetchPublicDocumentOnce(
     visitedUrls.add(canonicalHop);
 
     const hopTimeoutMs = Math.min(FETCH_TIMEOUT_MS, remainingBudget);
-    const res = await requestPinnedPublicUrl(endpoint, hopTimeoutMs);
+    const res = await requestPinnedPublicUrl(
+      endpoint,
+      hopTimeoutMs,
+      false,
+      MAX_BODY_BYTES,
+      proxyUrl,
+    );
 
     const setCookieHeader = res.headers['set-cookie'];
     if (Array.isArray(setCookieHeader)) {
@@ -823,10 +877,13 @@ async function fetchPublicDocumentOnce(
   throw new Error('Too many redirects while loading this page.');
 }
 
-export async function fetchPublicDocument(initialUrl: string): Promise<PublicDocumentResult> {
+export async function fetchPublicDocument(
+  initialUrl: string,
+  proxyUrl?: string | null,
+): Promise<PublicDocumentResult> {
   const deadline = Date.now() + TOTAL_FETCH_BUDGET_MS;
   try {
-    return await fetchPublicDocumentOnce(initialUrl, deadline);
+    return await fetchPublicDocumentOnce(initialUrl, deadline, proxyUrl);
   } catch (err) {
     const msg = err instanceof Error ? err.message : '';
     const isRetryableApexError =
@@ -840,7 +897,7 @@ export async function fetchPublicDocument(initialUrl: string): Promise<PublicDoc
         if (isApexCandidate) {
           const wwwUrl = new URL(parsed.toString());
           wwwUrl.hostname = `www.${host}`;
-          return await fetchPublicDocumentOnce(wwwUrl.toString(), deadline);
+          return await fetchPublicDocumentOnce(wwwUrl.toString(), deadline, proxyUrl);
         }
       } catch {
         // Return original error below
@@ -858,7 +915,10 @@ export interface PublicDownloadResult {
   rawBytes: number;
 }
 
-export async function fetchPublicDownload(initialUrl: string): Promise<PublicDownloadResult> {
+export async function fetchPublicDownload(
+  initialUrl: string,
+  proxyUrl?: string | null,
+): Promise<PublicDownloadResult> {
   const deadline = Date.now() + TOTAL_FETCH_BUDGET_MS;
   let currentUrl = initialUrl;
   const visitedUrls = new Set<string>();
@@ -882,6 +942,7 @@ export async function fetchPublicDownload(initialUrl: string): Promise<PublicDow
       Math.min(FETCH_TIMEOUT_MS, remainingBudget),
       true,
       MAX_DOWNLOAD_BYTES,
+      proxyUrl,
     );
 
     if (res.status >= 300 && res.status < 400) {

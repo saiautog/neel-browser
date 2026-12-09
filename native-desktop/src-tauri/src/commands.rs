@@ -657,6 +657,22 @@ pub async fn open_native_tab(
             );
         });
 
+    // Route this webview through the user's proxy (Chromium-style switch).
+    // Best effort: WebView2 shares one browser process, so the argument is
+    // honored only when it reaches the environment first; a restart may be
+    // required for it to take effect.
+    #[cfg(target_os = "windows")]
+    let builder = {
+        let proxy = state
+            .lock()
+            .ok()
+            .and_then(|guard| guard.privacy.proxy_url.clone());
+        match proxy {
+            Some(proxy) => builder.additional_browser_args(&format!("--proxy-server={proxy}")),
+            None => builder,
+        }
+    };
+
     let child = main_window
         .add_child(
             builder,
@@ -1227,6 +1243,22 @@ pub async fn set_privacy_settings(
         })
         .collect::<Result<HashSet<String>, String>>()?;
 
+    let proxy_url = match settings.proxy_url.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(raw) => {
+            if raw.len() > 512 {
+                return Err("Proxy URL is too long.".to_string());
+            }
+            let allowed = ["http://", "https://", "socks4://", "socks5://", "socks5h://"];
+            if !allowed.iter().any(|scheme| raw.starts_with(scheme)) {
+                return Err(
+                    "Unsupported proxy scheme. Use http, https, socks4 or socks5.".to_string(),
+                );
+            }
+            Some(raw.to_string())
+        }
+    };
+
     let (snapshot, labels): (PrivacySettings, Vec<String>) = {
         let mut guard = state.lock().map_err(|_| "State lock failed".to_string())?;
         guard.privacy = PrivacySettings {
@@ -1238,6 +1270,7 @@ pub async fn set_privacy_settings(
             disabled_hosts: dedup.into_iter().collect(),
             block_dangerous_downloads: settings.block_dangerous_downloads,
             ask_where_to_save: settings.ask_where_to_save,
+            proxy_url,
         };
         (
             guard.privacy.clone(),

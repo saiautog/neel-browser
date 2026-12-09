@@ -87,6 +87,7 @@ export interface NativePrivacySettingsPayload {
   disabledHosts: string[];
   blockDangerousDownloads?: boolean;
   askWhereToSave?: boolean;
+  proxyUrl?: string | null;
 }
 
 export interface NativeCapabilities {

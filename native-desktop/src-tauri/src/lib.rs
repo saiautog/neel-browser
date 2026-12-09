@@ -265,6 +265,7 @@ mod tests {
         let meta = super::downloads::probe_download(
             &format!("http://127.0.0.1:{port}/meta"),
             Some("neel=test"),
+            None,
         )
         .unwrap();
         server.join().unwrap();

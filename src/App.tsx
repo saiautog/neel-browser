@@ -593,6 +593,9 @@ export default function App() {
         httpsOnly: effSettings.httpsOnly ? '1' : '0',
         lowBandwidth: effSettings.lowBandwidth ? '1' : '0',
         allowHttpFallback: allowHttpFallback ? '1' : '0',
+        ...(effSettings.proxyEnabled && effSettings.proxyUrl
+          ? { proxy: effSettings.proxyUrl }
+          : {}),
       });
 
       try {
@@ -1252,6 +1255,8 @@ export default function App() {
           disabledHosts: nextSettings.shieldDisabledHosts,
           blockDangerousDownloads: nextSettings.blockDangerousDownloads,
           askWhereToSave: nextSettings.askWhereToSave,
+          proxyUrl:
+            nextSettings.proxyEnabled && nextSettings.proxyUrl ? nextSettings.proxyUrl : null,
         }).then(() => reloadNativeWithFreshGeneration(currentTab.id));
       } else {
         void navigateTabToUrl(currentTab.id, currentTab.url, {
@@ -1322,6 +1327,8 @@ export default function App() {
             disabledHosts: nextSettings.shieldDisabledHosts,
             blockDangerousDownloads: nextSettings.blockDangerousDownloads,
             askWhereToSave: nextSettings.askWhereToSave,
+            proxyUrl:
+              nextSettings.proxyEnabled && nextSettings.proxyUrl ? nextSettings.proxyUrl : null,
           }).then(() => reloadNativeWithFreshGeneration(currentTab.id));
         } else {
           void navigateTabToUrl(currentTab.id, currentTab.url, {

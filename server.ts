@@ -9,6 +9,7 @@ import {
   contentDispositionFor,
   fetchPublicDocument,
   filenameFromContentDisposition,
+  parseProxyUrl,
   parsePublicUrlSyntax,
   safeDownloadFilename,
   sliceStream,
@@ -45,6 +46,21 @@ async function startServer() {
     const httpsOnly = req.query.httpsOnly !== '0';
     const allowHttpFallback = req.query.allowHttpFallback === '1';
     const lowBandwidth = req.query.lowBandwidth === '1';
+
+    let proxyUrl: string | null = null;
+    const rawProxy = typeof req.query.proxy === 'string' ? req.query.proxy.trim() : '';
+    if (rawProxy) {
+      if (rawProxy.length > 512) {
+        res.status(400).json({ error: 'Proxy URL is too long.' });
+        return;
+      }
+      try {
+        proxyUrl = parseProxyUrl(rawProxy)?.toString() ?? null;
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid proxy URL.' });
+        return;
+      }
+    }
 
     try {
       const normalizedInput = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
@@ -124,7 +140,7 @@ async function startServer() {
 
       let fetched;
       try {
-        fetched = await fetchPublicDocument(targetUrl.toString());
+        fetched = await fetchPublicDocument(targetUrl.toString(), proxyUrl);
       } catch (fetchErr) {
         if (upgradedFromHttp) {
           res.status(426).json({
@@ -172,6 +188,21 @@ async function startServer() {
     const metaOnly = req.query.meta === '1';
     const confirmDanger = req.query.confirm === '1';
     const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : null;
+
+    let proxyUrl: string | null = null;
+    const rawProxy = typeof req.query.proxy === 'string' ? req.query.proxy.trim() : '';
+    if (rawProxy) {
+      if (rawProxy.length > 512) {
+        res.status(400).json({ error: 'Proxy URL is too long.' });
+        return;
+      }
+      try {
+        proxyUrl = parseProxyUrl(rawProxy)?.toString() ?? null;
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid proxy URL.' });
+        return;
+      }
+    }
     if (!rawUrl || rawUrl.length > 2048) {
       res.status(400).json({ error: 'Please provide a valid public http:// or https:// URL.' });
       return;
@@ -181,7 +212,11 @@ async function startServer() {
     try {
       const normalizedInput = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
       const parsed = parsePublicUrlSyntax(normalizedInput);
-      upstream = await streamPublicDownload(parsed.toString(), metaOnly ? null : rangeHeader);
+      upstream = await streamPublicDownload(
+        parsed.toString(),
+        metaOnly ? null : rangeHeader,
+        proxyUrl,
+      );
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Unable to download this file through Neel Browser.';

@@ -47,6 +47,9 @@ pub struct PrivacySettings {
     pub block_dangerous_downloads: bool,
     #[serde(default)]
     pub ask_where_to_save: bool,
+    /// Opt-in proxy for child webviews and native downloads (http/https/socks).
+    #[serde(default)]
+    pub proxy_url: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -64,6 +67,7 @@ impl Default for PrivacySettings {
             disabled_hosts: Vec::new(),
             block_dangerous_downloads: true,
             ask_where_to_save: false,
+            proxy_url: None,
         }
     }
 }
