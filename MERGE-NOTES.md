@@ -284,6 +284,19 @@ page, duplicate tab, sleep other tabs, copy clean link).
   so a restart may be required), and the Rust download manager (probe and
   transfer) uses ureq's proxy support.
 
+## Fingerprint protection (2026-12-09)
+
+- The canvas/WebRTC "protections" were no-ops (passthrough wrappers that never
+  touched the fingerprinting APIs) and the canvas toggle was enforced nowhere.
+- Real protections now apply in both modes when the Settings toggles are on:
+  canvas farbling (per-session noise on toDataURL/toBlob/getImageData instead of
+  blanking, so charts keep working), audio-analyser noise (new
+  "Block audio fingerprinting" toggle), and WebRTC ICE-candidate / local-SDP
+  private-address scrubbing.
+- Web mode reads the toggles per request (canvas/audio/webrtc query params into
+  the sanitizer bridge); native mode mirrors them in PrivacySettings and the
+  child-webview init script.
+
 ## Notes
 
 - Native downloads use a Rust HTTP client (ureq) so they can report progress and

@@ -170,6 +170,9 @@ async function startServer() {
         cosmeticBlocking,
         stripTrackingParams,
         lowBandwidth,
+        blockCanvasFingerprint: req.query.canvas === '1',
+        blockAudioFingerprint: req.query.audio === '1',
+        blockWebRTCLocalIP: req.query.webrtc === '1',
         upgradedFromHttp,
       });
 

@@ -19,11 +19,17 @@ import {
   type TrackerCategory,
 } from './shield.ts';
 
-function buildBridgeScript(nonce: string, token: string, baseHref: string): string {
+function buildBridgeScript(
+  nonce: string,
+  token: string,
+  baseHref: string,
+  privacy: { blockCanvas: boolean; blockAudio: boolean; blockWebRtc: boolean; gpc: boolean },
+): string {
   return `<script nonce="${nonce}">
 (function () {
   var TOKEN = ${JSON.stringify(token)};
   var BASE = ${JSON.stringify(baseHref)};
+  var PRIVACY = ${JSON.stringify(privacy)};
 
   function postNav(url, newTab) {
     if (!url || !/^https?:\\/\\//i.test(url)) return;
@@ -170,44 +176,120 @@ function buildBridgeScript(nonce: string, token: string, baseHref: string): stri
   );
 
   // --- Privacy hardening ---
-  // Canvas fingerprint blocking
-  try {
-    var originalGetContext = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (type) {
-      var ctx = originalGetContext.apply(this, arguments);
-      if (type === '2d') {
-        var originalFillText = ctx.fillText;
-        ctx.fillText = function () {
-          return originalFillText.apply(this, arguments);
-        };
-        var originalMeasureText = ctx.measureText;
-        ctx.measureText = function () {
-          return { width: 0 };
+  // Canvas farbling: add imperceptible noise to every canvas read so the
+  // fingerprint is unstable while the image still looks right.
+  if (PRIVACY.blockCanvas) {
+    try {
+      var __neelSeed = Math.floor(Math.random() * 1e9) + 1;
+      var __neelRand = function () {
+        __neelSeed = (__neelSeed * 48271) % 2147483647;
+        return __neelSeed / 2147483647 - 0.5;
+      };
+      var __neelNoise = function (data) {
+        for (var i = 0; i < data.length; i += 4) {
+          data[i] = Math.max(0, Math.min(255, data[i] + Math.round(__neelRand() * 2)));
+          data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + Math.round(__neelRand() * 2)));
+          data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + Math.round(__neelRand() * 2)));
+        }
+      };
+      var __neelFarb = function (canvas) {
+        try {
+          var ctx = canvas.getContext('2d');
+          if (!ctx || canvas.width === 0 || canvas.height === 0) return;
+          var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          __neelNoise(img.data);
+          ctx.putImageData(img, 0, 0);
+        } catch (_err) {}
+      };
+      var __neelToDataURL = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL = function () {
+        __neelFarb(this);
+        return __neelToDataURL.apply(this, arguments);
+      };
+      var __neelToBlob = HTMLCanvasElement.prototype.toBlob;
+      if (__neelToBlob) {
+        HTMLCanvasElement.prototype.toBlob = function () {
+          __neelFarb(this);
+          return __neelToBlob.apply(this, arguments);
         };
       }
-      return ctx;
-    };
-  } catch (_err) {
-    // Ignore
+      var __neelGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+      CanvasRenderingContext2D.prototype.getImageData = function () {
+        var img = __neelGetImageData.apply(this, arguments);
+        __neelNoise(img.data);
+        return img;
+      };
+    } catch (_err) {
+      // Ignore
+    }
   }
 
-  // WebRTC local IP leak protection
-  try {
-    if (typeof RTCPeerConnection !== 'undefined') {
-      var origRTC = window.RTCPeerConnection;
-      window.RTCPeerConnection = function () {
-        var pc = new origRTC(arguments);
-        var origCreateDataChannel = pc.createDataChannel;
-        pc.createDataChannel = function () {
-          var dc = origCreateDataChannel.apply(pc, arguments);
-          return dc;
+  // Audio fingerprint noise: perturb the analyser readbacks fingerprinters use.
+  if (PRIVACY.blockAudio) {
+    try {
+      if (typeof AnalyserNode !== 'undefined') {
+        var __neelAudioNoise = function (arr) {
+          if (!arr || !arr.length) return arr;
+          var n = Math.min(arr.length, 64);
+          for (var i = 0; i < n; i++) arr[i] += (Math.random() - 0.5) * 1e-4;
+          return arr;
         };
-        return pc;
-      };
-      window.RTCPeerConnection.prototype = origRTC.prototype;
+        var __neelFloatFreq = AnalyserNode.prototype.getFloatFrequencyData;
+        AnalyserNode.prototype.getFloatFrequencyData = function (arr) {
+          __neelFloatFreq.call(this, arr);
+          return __neelAudioNoise(arr);
+        };
+        var __neelByteFreq = AnalyserNode.prototype.getByteFrequencyData;
+        AnalyserNode.prototype.getByteFrequencyData = function (arr) {
+          __neelByteFreq.call(this, arr);
+          return __neelAudioNoise(arr);
+        };
+      }
+    } catch (_err) {
+      // Ignore
     }
-  } catch (_err) {
-    // Ignore
+  }
+
+  // WebRTC local IP leak protection: scrub addresses out of ICE candidates.
+  if (PRIVACY.blockWebRtc) {
+    try {
+      if (typeof RTCPeerConnection !== 'undefined') {
+        var __neelScrub = function (candidate) {
+          if (!candidate || !candidate.candidate) return candidate;
+          try {
+            var text = String(candidate.candidate)
+              .replace(/(\\d{1,3}\\.){3}\\d{1,3}/g, '0.0.0.0')
+              .replace(/\\b[0-9a-f]{1,4}(:[0-9a-f]{1,4}){3,7}\\b/gi, '::');
+            return new RTCIceCandidate({
+              candidate: text,
+              sdpMid: candidate.sdpMid,
+              sdpMLineIndex: candidate.sdpMLineIndex,
+              usernameFragment: candidate.usernameFragment,
+            });
+          } catch (_err) {
+            return candidate;
+          }
+        };
+        var __neelAddListener = RTCPeerConnection.prototype.addEventListener;
+        RTCPeerConnection.prototype.addEventListener = function (type, listener, opts) {
+          if (type === 'icecandidate' && typeof listener === 'function') {
+            var wrapped = function (event) {
+              try {
+                Object.defineProperty(event, 'candidate', {
+                  value: __neelScrub(event.candidate),
+                  configurable: true,
+                });
+              } catch (_err) {}
+              return listener.call(this, event);
+            };
+            return __neelAddListener.call(this, type, wrapped, opts);
+          }
+          return __neelAddListener.apply(this, arguments);
+        };
+      }
+    } catch (_err) {
+      // Ignore
+    }
   }
 
   // GPC header - mark all fetch requests
@@ -458,6 +540,9 @@ export function sanitizeAndInspectHtml(options: {
   cosmeticBlocking: boolean;
   stripTrackingParams: boolean;
   lowBandwidth: boolean;
+  blockCanvasFingerprint?: boolean;
+  blockAudioFingerprint?: boolean;
+  blockWebRTCLocalIP?: boolean;
   upgradedFromHttp: boolean;
 }) {
   const baseUrl = new URL(options.finalUrl);
@@ -941,7 +1026,14 @@ export function sanitizeAndInspectHtml(options: {
       `<style>html { background-color: #ffffff; } body { overflow-wrap: anywhere; } img { max-width: 100%; height: auto; }</style>`,
     );
   }
-  $('body').append(buildBridgeScript(nonce, bridgeToken, options.finalUrl));
+  $('body').append(
+    buildBridgeScript(nonce, bridgeToken, options.finalUrl, {
+      blockCanvas: Boolean(options.blockCanvasFingerprint),
+      blockAudio: Boolean(options.blockAudioFingerprint),
+      blockWebRtc: Boolean(options.blockWebRTCLocalIP),
+      gpc: true,
+    }),
+  );
 
   const sanitizedHtml = $.html();
   const cleanedHtmlBytes = Buffer.byteLength(sanitizedHtml, 'utf8');

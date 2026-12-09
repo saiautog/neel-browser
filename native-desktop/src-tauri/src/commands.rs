@@ -1271,6 +1271,9 @@ pub async fn set_privacy_settings(
             block_dangerous_downloads: settings.block_dangerous_downloads,
             ask_where_to_save: settings.ask_where_to_save,
             proxy_url,
+            block_canvas_fingerprint: settings.block_canvas_fingerprint,
+            block_audio_fingerprint: settings.block_audio_fingerprint,
+            block_webrtc_local_ip: settings.block_webrtc_local_ip,
         };
         (
             guard.privacy.clone(),

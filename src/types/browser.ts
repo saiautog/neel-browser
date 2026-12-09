@@ -308,7 +308,8 @@ export interface PrivacySettings {
   cookieAutoDelete: boolean; // Delete cookies when tab/site closes
   globalPrivacyControl: boolean; // Send Sec-GPC: 1 header
   referrerPolicy: 'no-referrer' | 'strict-origin-when-cross-origin' | 'unsafe-url';
-  blockCanvasFingerprint: boolean; // Return blank canvas to scripts
+  blockCanvasFingerprint: boolean; // Add noise to canvas reads
+  blockAudioFingerprint: boolean; // Add noise to audio analyser readbacks
   blockWebRTCLocalIP: boolean; // Prevent local IP exposure via WebRTC
   dohEnabled: boolean; // DNS over HTTPS
   dohProvider: string; // DoH provider URL

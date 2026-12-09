@@ -1149,7 +1149,12 @@ export function SettingsPage({
                     {
                       key: 'blockCanvasFingerprint',
                       title: 'Block canvas fingerprinting',
-                      desc: 'Return blank canvas data to tracking scripts.',
+                      desc: 'Add imperceptible noise to canvas reads.',
+                    },
+                    {
+                      key: 'blockAudioFingerprint',
+                      title: 'Block audio fingerprinting',
+                      desc: 'Add noise to audio analyser readbacks.',
                     },
                     {
                       key: 'blockWebRTCLocalIP',

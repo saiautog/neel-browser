@@ -85,6 +85,9 @@ export function useNativeSync({
       blockDangerousDownloads: settings.blockDangerousDownloads,
       askWhereToSave: settings.askWhereToSave,
       proxyUrl: settings.proxyEnabled && settings.proxyUrl ? settings.proxyUrl : null,
+      blockCanvasFingerprint: settings.privacy.blockCanvasFingerprint,
+      blockAudioFingerprint: settings.privacy.blockAudioFingerprint,
+      blockWebRtcLocalIp: settings.privacy.blockWebRTCLocalIP,
     });
   }, [
     nativeMode,
@@ -98,6 +101,9 @@ export function useNativeSync({
     settings.askWhereToSave,
     settings.proxyEnabled,
     settings.proxyUrl,
+    settings.privacy.blockCanvasFingerprint,
+    settings.privacy.blockAudioFingerprint,
+    settings.privacy.blockWebRTCLocalIP,
   ]);
 
   useEffect(() => {

@@ -50,6 +50,12 @@ pub struct PrivacySettings {
     /// Opt-in proxy for child webviews and native downloads (http/https/socks).
     #[serde(default)]
     pub proxy_url: Option<String>,
+    #[serde(default)]
+    pub block_canvas_fingerprint: bool,
+    #[serde(default)]
+    pub block_audio_fingerprint: bool,
+    #[serde(default)]
+    pub block_webrtc_local_ip: bool,
 }
 
 fn default_true() -> bool {
@@ -68,6 +74,9 @@ impl Default for PrivacySettings {
             block_dangerous_downloads: true,
             ask_where_to_save: false,
             proxy_url: None,
+            block_canvas_fingerprint: false,
+            block_audio_fingerprint: false,
+            block_webrtc_local_ip: false,
         }
     }
 }

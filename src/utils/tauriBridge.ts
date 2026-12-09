@@ -88,6 +88,9 @@ export interface NativePrivacySettingsPayload {
   blockDangerousDownloads?: boolean;
   askWhereToSave?: boolean;
   proxyUrl?: string | null;
+  blockCanvasFingerprint?: boolean;
+  blockAudioFingerprint?: boolean;
+  blockWebRtcLocalIp?: boolean;
 }
 
 export interface NativeCapabilities {

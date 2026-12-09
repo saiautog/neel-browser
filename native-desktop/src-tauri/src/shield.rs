@@ -142,6 +142,94 @@ pub fn build_child_init_script(
     )
     .unwrap_or_else(|_| "\"\"".to_string());
 
+    // Fingerprint protection: real patches driven by the privacy toggles.
+    // Changes apply on the next page load (the patches are per document).
+    let fingerprint_protection = r#"
+  (function () {
+    var p = __neelPrivacy || {};
+    try {
+      if (p.blockCanvasFingerprint && window.HTMLCanvasElement && !window.__neelCanvasPatched) {
+        window.__neelCanvasPatched = true;
+        var seed = Math.floor(Math.random() * 1000) + 1;
+        var farb = function (data) {
+          for (var i = 0; i < data.length; i += 4) {
+            data[i] = (data[i] + seed) & 255;
+            data[i + 1] = (data[i + 1] + seed * 2) & 255;
+            data[i + 2] = (data[i + 2] + seed * 3) & 255;
+          }
+        };
+        var origURL = HTMLCanvasElement.prototype.toDataURL;
+        HTMLCanvasElement.prototype.toDataURL = function () {
+          try {
+            var ctx = this.getContext('2d');
+            if (ctx) {
+              var img = ctx.getImageData(0, 0, this.width, this.height);
+              farb(img.data);
+              ctx.putImageData(img, 0, 0);
+            }
+          } catch (_e) {}
+          return origURL.apply(this, arguments);
+        };
+        if (window.CanvasRenderingContext2D) {
+          var origGID = CanvasRenderingContext2D.prototype.getImageData;
+          CanvasRenderingContext2D.prototype.getImageData = function () {
+            var img = origGID.apply(this, arguments);
+            try { farb(img.data); } catch (_e) {}
+            return img;
+          };
+        }
+      }
+      if (p.blockAudioFingerprint && window.AnalyserNode && !window.__neelAudioPatched) {
+        window.__neelAudioPatched = true;
+        var origFloat = AnalyserNode.prototype.getFloatFrequencyData;
+        AnalyserNode.prototype.getFloatFrequencyData = function (arr) {
+          origFloat.apply(this, arguments);
+          try { for (var i = 0; i < arr.length; i += 100) arr[i] += (Math.random() - 0.5) * 1e-6; } catch (_e) {}
+        };
+        var origByte = AnalyserNode.prototype.getByteFrequencyData;
+        AnalyserNode.prototype.getByteFrequencyData = function (arr) {
+          origByte.apply(this, arguments);
+          try { for (var i = 0; i < arr.length; i += 100) arr[i] = (arr[i] + ((Math.random() * 3) | 0)) & 255; } catch (_e) {}
+        };
+      }
+      if (p.blockWebrtcLocalIp && window.RTCPeerConnection && !window.__neelRtcPatched) {
+        window.__neelRtcPatched = true;
+        var origRTC = window.RTCPeerConnection;
+        var privateIp = /(^|[\s(])(?:10\.\d{1,3}(?:\.\d{1,3}){2}|127\.\d{1,3}(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2}|(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{0,4})([\s)]|$)/gi;
+        var scrub = function (text) {
+          return typeof text === 'string' ? text.replace(privateIp, '$1 0.0.0.0 $2') : text;
+        };
+        var WrappedRTC = function (config) {
+          var pc = new origRTC(config);
+          try {
+            var origAdd = pc.addEventListener;
+            pc.addEventListener = function (type, listener, opts) {
+              if (type === 'icecandidate' && typeof listener === 'function') {
+                var wrapped = function (e) {
+                  try {
+                    if (e.candidate && e.candidate.candidate) {
+                      Object.defineProperty(e.candidate, 'candidate', {
+                        value: scrub(e.candidate.candidate),
+                        configurable: true,
+                      });
+                    }
+                  } catch (_e) {}
+                  return listener.call(this, e);
+                };
+                return origAdd.call(this, type, wrapped, opts);
+              }
+              return origAdd.apply(this, arguments);
+            };
+          } catch (_e) {}
+          return pc;
+        };
+        WrappedRTC.prototype = origRTC.prototype;
+        window.RTCPeerConnection = WrappedRTC;
+      }
+    } catch (_e) {}
+  })();
+"#;
+
     let privacy_json = serde_json::to_string(privacy).unwrap_or_else(|_| "{}".to_string());
     let muted_literal = if initial_muted { "true" } else { "false" };
     let tab_id_json = serde_json::to_string(tab_id).unwrap_or_else(|_| "\"\"".to_string());
@@ -338,6 +426,7 @@ pub fn build_child_init_script(
   var COSMETIC_CSS = {cosmetic_css_json};
   var LOW_BANDWIDTH_CSS = {low_bandwidth_css_json};
   var __neelPrivacy = {privacy_json};
+  {fingerprint_protection}
 
   function normalizeHost(host) {{
     var h = String(host || '').trim().toLowerCase();
@@ -536,6 +625,7 @@ pub fn build_child_init_script(
         cosmetic_css_json = cosmetic_css_json,
         low_bandwidth_css_json = low_bandwidth_css_json,
         privacy_json = privacy_json,
+        fingerprint_protection = fingerprint_protection,
         tab_id_json = tab_id_json,
         restore_scroll_json = restore_scroll_json,
         link_interceptor = link_interceptor,

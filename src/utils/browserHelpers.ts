@@ -43,6 +43,7 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
     globalPrivacyControl: false,
     referrerPolicy: 'strict-origin-when-cross-origin',
     blockCanvasFingerprint: false,
+    blockAudioFingerprint: false,
     blockWebRTCLocalIP: false,
     dohEnabled: false,
     dohProvider: 'https://dns.google/dns-query',

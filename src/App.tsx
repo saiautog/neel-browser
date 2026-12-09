@@ -599,6 +599,9 @@ export default function App() {
         ...(effSettings.proxyEnabled && effSettings.proxyUrl
           ? { proxy: effSettings.proxyUrl }
           : {}),
+        canvas: effSettings.privacy.blockCanvasFingerprint ? '1' : '0',
+        audio: effSettings.privacy.blockAudioFingerprint ? '1' : '0',
+        webrtc: effSettings.privacy.blockWebRTCLocalIP ? '1' : '0',
       });
 
       try {
@@ -1294,6 +1297,9 @@ export default function App() {
           askWhereToSave: nextSettings.askWhereToSave,
           proxyUrl:
             nextSettings.proxyEnabled && nextSettings.proxyUrl ? nextSettings.proxyUrl : null,
+          blockCanvasFingerprint: nextSettings.privacy.blockCanvasFingerprint,
+          blockAudioFingerprint: nextSettings.privacy.blockAudioFingerprint,
+          blockWebRtcLocalIp: nextSettings.privacy.blockWebRTCLocalIP,
         }).then(() => reloadNativeWithFreshGeneration(currentTab.id));
       } else {
         void navigateTabToUrl(currentTab.id, currentTab.url, {
@@ -1366,6 +1372,9 @@ export default function App() {
             askWhereToSave: nextSettings.askWhereToSave,
             proxyUrl:
               nextSettings.proxyEnabled && nextSettings.proxyUrl ? nextSettings.proxyUrl : null,
+            blockCanvasFingerprint: nextSettings.privacy.blockCanvasFingerprint,
+            blockAudioFingerprint: nextSettings.privacy.blockAudioFingerprint,
+            blockWebRtcLocalIp: nextSettings.privacy.blockWebRTCLocalIP,
           }).then(() => reloadNativeWithFreshGeneration(currentTab.id));
         } else {
           void navigateTabToUrl(currentTab.id, currentTab.url, {
