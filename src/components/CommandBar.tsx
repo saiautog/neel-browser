@@ -18,6 +18,7 @@ import {
   Link2Off,
   Undo2,
   Feather,
+  FileText,
   Flame,
   Lock,
   Layout,
@@ -98,6 +99,7 @@ interface CommandBarProps {
   onOpenReadingList: () => void;
   onAddToReadingList: () => void;
   onSavePageAsHtml: () => void;
+  onCopyAsMarkdown: () => void;
   onOpenCollections: () => void;
   onOpenNotes: () => void;
   onTogglePictureInPicture: () => void;
@@ -115,6 +117,8 @@ interface BrowserMenuItem {
   action: () => void;
   /** Render only in web mode. */
   mode?: 'web';
+  /** Render only when this is true (default: always). */
+  when?: boolean;
   /** Right-aligned keyboard shortcut hint. */
   shortcut?: string;
   /** Right-aligned on/off state label (checked toggles). */
@@ -250,6 +254,7 @@ export function CommandBar({
   onOpenReadingList,
   onAddToReadingList,
   onSavePageAsHtml,
+  onCopyAsMarkdown,
   onTogglePictureInPicture,
   onToggleSidebar,
   onSavePassword,
@@ -289,6 +294,22 @@ export function CommandBar({
         icon: Download,
         mode: 'web',
         action: onSavePageAsHtml,
+      },
+      {
+        id: 'copy-as-markdown',
+        label: 'Copy as Markdown',
+        icon: FileText,
+        mode: 'web',
+        when: Boolean(activeTab.browseData?.readerArticle?.isReadable),
+        action: onCopyAsMarkdown,
+      },
+      {
+        id: 'copy-markdown',
+        label: 'Copy as Markdown',
+        icon: FileText,
+        mode: 'web',
+        when: Boolean(activeTab.browseData?.readerArticle?.isReadable),
+        action: onCopyAsMarkdown,
       },
       {
         id: 'picture-in-picture',
@@ -947,7 +968,7 @@ export function CommandBar({
                   <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
                 )}
                 {section
-                  .filter((item) => (item.mode === 'web' ? isWeb : true))
+                  .filter((item) => item.when !== false && (item.mode === 'web' ? isWeb : true))
                   .map((item) => {
                     const Icon = item.icon;
                     const aside = item.shortcut

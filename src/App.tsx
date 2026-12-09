@@ -48,6 +48,7 @@ import {
   extractTextFragment,
   stripTextFragment,
 } from './utils/browserHelpers';
+import { readerArticleToMarkdown } from './utils/markdown';
 import {
   burnNativeSession,
   closeNativeTab,
@@ -927,6 +928,23 @@ export default function App() {
     },
     [flashNotice],
   );
+
+  const handleCopyAsMarkdown = useCallback(() => {
+    const target = activeTabRef.current;
+    const article = target.browseData?.readerArticle;
+    if (!article || article.blocks.length === 0) {
+      flashNotice('No readable content on this page.');
+      return;
+    }
+    if (!navigator.clipboard?.writeText) {
+      flashNotice('Clipboard is unavailable in this context.');
+      return;
+    }
+    void navigator.clipboard.writeText(readerArticleToMarkdown(article, target.url)).then(
+      () => flashNotice('Page copied as Markdown'),
+      () => flashNotice('Could not copy the page.'),
+    );
+  }, [flashNotice]);
 
   const handleSavePassword = useCallback(() => {
     const target = activeTabRef.current;
@@ -1858,6 +1876,7 @@ export default function App() {
           onOpenReadingList={() => setReadingListOpen(true)}
           onAddToReadingList={handleAddToReadingList}
           onSavePageAsHtml={handleSavePageAsHtml}
+          onCopyAsMarkdown={handleCopyAsMarkdown}
           onTogglePictureInPicture={handleTogglePictureInPicture}
           onToggleSidebar={() => setSidebarPanelOpen(!sidebarPanelOpen)}
           onSavePassword={handleSavePassword}
