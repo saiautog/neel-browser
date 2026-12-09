@@ -18,7 +18,7 @@ Excluded from the copy: `node_modules/`, `dist/`, `native-desktop/src-tauri/targ
 
 ## Verification performed in this folder (2026-12-03)
 
-- `npm ci --legacy-peer-deps` — 345 packages, 0 vulnerabilities
+- `npm ci` — 345 packages, 0 vulnerabilities
 - `npm run lint` (tsc --noEmit) — pass
 - `npm run lint:eslint` — pass
 - `npm run format:check` (prettier) — pass
@@ -168,7 +168,7 @@ verification uncovered:
 `cargo test --release --lib` is now 18/18 (was 16).
 
 Packaging (`native-desktop/scripts/build-windows.ps1`):
-- `-Portable` copies the release exe to `neel-browser-main\NeelBrowser-Portable.exe`
+- `-Portable` copies the release exe to `NeelBrowser-Portable.exe`
   (the smoke-test default target); `-Bundle` produces the NSIS installer.
 - The Tauri CLI is not a repo dependency (npm ERESOLVE with the existing tree),
   so invoke it via `npx -y @tauri-apps/cli@2 build [--no-bundle|--bundles nsis]`
